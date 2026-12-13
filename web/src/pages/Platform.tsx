@@ -11,9 +11,9 @@ const STATUS_LABEL: Record<StoreApproval, string> = { pending: '待审核', appr
 const STATUS_BADGE: Record<StoreApproval, string> = { pending: 'warn', approved: 'ok', rejected: 'bad' }
 
 /**
- * 平台管理员：只审核开店申请。
- * 数据来自 bookstore.list_store_applications()，只有申请资料，没有任何书店经营数据；
- * 平台管理员也不能进入书店、不能为书店建账号或重置密码。
+ * 平台管理员：审核开店申请，停用 / 启用已通过的书店。
+ * 数据来自 bookstore.list_store_applications()，只有申请资料和启用状态，没有任何书店经营数据；
+ * 平台管理员不能进入书店、不能为书店建账号或重置密码。
  */
 export function PlatformPage() {
   const { signOut } = useSession()
@@ -23,6 +23,7 @@ export function PlatformPage() {
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState<StoreApplication | null>(null)
+  const [disabling, setDisabling] = useState<StoreApplication | null>(null)
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.rpc('list_store_applications')
@@ -42,12 +43,22 @@ export function PlatformPage() {
     load()
   }
 
+  const enable = async (a: StoreApplication) => {
+    if (!confirm(`重新启用「${a.store_name}」？启用后该店人员可以继续使用。`)) return
+    setBusyId(a.store_id)
+    const { error } = await supabase.rpc('set_store_status', { p_store: a.store_id, p_active: true })
+    setBusyId(null)
+    if (error) { toast.error(error); return }
+    toast.ok('已启用')
+    load()
+  }
+
   const count = (s: StoreApproval) => (list ?? []).filter((a) => a.approval_status === s).length
   const shown = (list ?? []).filter((a) => a.approval_status === tab)
 
   return (
     <div className="page">
-      <PageHeader title="开店审核" sub="审核新书店的开店申请。平台只负责审核，看不到也不能进入任何书店的数据。"
+      <PageHeader title="开店审核" sub="审核开店申请，必要时停用书店。平台看不到也不能进入任何书店的数据。"
         actions={<button type="button" className="btn ghost mobile-only" onClick={signOut}><Icon name="logout" />退出</button>} />
 
       <Segmented label="申请状态" value={tab} onChange={setTab}
@@ -66,7 +77,9 @@ export function PlatformPage() {
                   <div className="serif bold" style={{ fontSize: 18 }}>{a.store_name}</div>
                   <div className="xs muted">申请于 {formatDateTime(a.applied_at)}</div>
                 </div>
-                <span className={`badge ${STATUS_BADGE[a.approval_status]}`}>{STATUS_LABEL[a.approval_status]}</span>
+                {a.approval_status === 'approved'
+                  ? <span className={`badge ${a.store_status === 'active' ? 'ok' : 'bad'}`}>{a.store_status === 'active' ? '营业中' : '已停用'}</span>
+                  : <span className={`badge ${STATUS_BADGE[a.approval_status]}`}>{STATUS_LABEL[a.approval_status]}</span>}
               </div>
               <dl className="kv small" style={{ margin: 0 }}>
                 <dt>申请人</dt><dd>{a.applicant_name ?? '—'}</dd>
@@ -79,6 +92,16 @@ export function PlatformPage() {
                 <div className="xs muted">
                   {STATUS_LABEL[a.approval_status]}于 {formatDateTime(a.reviewed_at)}
                   {a.review_note && <>：{a.review_note}</>}
+                </div>
+              )}
+              {a.store_status === 'disabled' && (
+                <div className="banner error small">停用于 {formatDateTime(a.disabled_at)}{a.disabled_reason && <>：{a.disabled_reason}</>}</div>
+              )}
+              {a.approval_status === 'approved' && (
+                <div className="row wrap" style={{ gap: 6 }}>
+                  {a.store_status === 'active'
+                    ? <button type="button" className="btn ghost sm" style={{ color: 'var(--brick)' }} disabled={busyId === a.store_id} onClick={() => setDisabling(a)}>停用书店</button>
+                    : <button type="button" className="btn outline sm" disabled={busyId === a.store_id} onClick={() => enable(a)}>重新启用</button>}
                 </div>
               )}
               {a.approval_status === 'pending' && (
@@ -94,6 +117,7 @@ export function PlatformPage() {
       )}
 
       {rejecting && <RejectDialog app={rejecting} onClose={() => setRejecting(null)} onDone={load} />}
+      {disabling && <DisableDialog app={disabling} onClose={() => setDisabling(null)} onDone={load} />}
     </div>
   )
 }
@@ -120,6 +144,33 @@ function RejectDialog({ app, onClose, onDone }: { app: StoreApplication; onClose
         <textarea className="textarea" rows={3} autoFocus value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       <button type="button" className="btn lg block" disabled={busy} onClick={submit}>{busy ? '提交中…' : '确认驳回'}</button>
+    </Modal>
+  )
+}
+
+function DisableDialog({ app, onClose, onDone }: { app: StoreApplication; onClose: () => void; onDone: () => void }) {
+  const toast = useToast()
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async () => {
+    if (!reason.trim()) { toast.info('请填写停用原因，该店人员会看到'); return }
+    setBusy(true)
+    const { error } = await supabase.rpc('set_store_status', { p_store: app.store_id, p_active: false, p_reason: reason.trim() })
+    setBusy(false)
+    if (error) { toast.error(error); return }
+    toast.ok('已停用')
+    onDone()
+    onClose()
+  }
+
+  return (
+    <Modal title={`停用「${app.store_name}」`} onClose={onClose}>
+      <div className="banner warn">停用后该店店长和店员都不能再使用书店，数据保留，可以随时重新启用。</div>
+      <label className="field">停用原因（该店人员会看到）
+        <textarea className="textarea" rows={3} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      <button type="button" className="btn lg block" style={{ background: 'var(--brick)' }} disabled={busy} onClick={submit}>{busy ? '提交中…' : '确认停用'}</button>
     </Modal>
   )
 }

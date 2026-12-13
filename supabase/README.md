@@ -11,6 +11,7 @@
 | `migrations/20261213000300_bookstore_functions.sql` | 计价视图与业务 RPC（卖书、作废、会费、借书、还书、入库、汇率） |
 | `migrations/20261213000400_bookstore_storage.sql` | 存储桶 `bookstore-receipts`、`bookstore-assets` 及其策略 |
 | `migrations/20261213000500_bookstore_self_signup.sql` | 自助注册开店、平台审核；平台管理员不再能访问书店数据 |
+| `migrations/20261213000600_bookstore_platform_disable.sql` | 平台管理员停用 / 启用书店（须填原因） |
 | `functions/bookstore-admin/` | Edge Function：店长为本店创建店员账号、重置店员密码 |
 | `tests/` | 本地测试：模拟 Supabase 环境 + 冒烟测试 |
 
@@ -24,7 +25,7 @@
 for f in supabase/migrations/*.sql; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"; done
 ```
 
-已经执行过前四个迁移的项目，只需再执行 `20261213000500_bookstore_self_signup.sql`：原有书店自动视为“已审核通过”，照常使用。
+已经执行过前四个迁移的项目，再按顺序执行 `20261213000500_bookstore_self_signup.sql` 和 `20261213000600_bookstore_platform_disable.sql`：原有书店自动视为“已审核通过”，照常使用。已经执行过 0500 的，只需再执行 0600。
 
 > 注意：如果同一项目里的另一个应用是用 Supabase CLI（`supabase db push`）管理迁移的，**不要**在本仓库对该项目执行 `supabase db push`。CLI 会对比远端的迁移历史，发现另一个应用的迁移不在本地，从而报错或要求修复历史。直接用 SQL Editor 或 psql 执行最稳妥。
 
@@ -45,9 +46,9 @@ for f in supabase/migrations/*.sql; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -
 
 ### 4. 初始化平台管理员
 
-平台管理员**只能审核开店申请**（通过 / 驳回），看不到也不能进入任何书店，不能读写书籍、会员、收款、凭据文件，也不能为书店建账号或重置密码。
+平台管理员**只能审核开店申请**（通过 / 驳回）和**停用 / 重新启用已通过的书店**，看不到也不能进入任何书店，不能读写书籍、会员、收款、凭据文件，也不能为书店建账号或重置密码。
 
-先在 **Authentication → Users → Add user** 创建账号（不要用这个账号去申请开店），然后在 SQL Editor 执行：
+先在 **Authentication → Users → Add user** 创建账号，然后在 SQL Editor 执行。平台管理员账号不能开店；运营方自己也想开店的话，用另一个邮箱注册申请：
 
 ```sql
 insert into bookstore.staff (id, name, role, must_change_password)
@@ -55,11 +56,7 @@ select id, '平台管理员', 'super_admin', false
 from auth.users where email = '你的邮箱';
 ```
 
-平台管理员登录后只有「开店审核」一个页面。如果确实需要停用某家书店（例如违规），由运营方在 SQL Editor 执行：
-
-```sql
-update bookstore.stores set status = 'disabled' where id = '书店 ID';   -- 恢复用 'active'
-```
+平台管理员登录后只有「开店审核」一个页面：审核待审核的申请；在“已通过”里可以停用书店（必须填写原因，该店人员登录后会看到）或重新启用。停用后该店所有人员都不能使用，数据保留。
 
 ### 5. 部署 Edge Function `bookstore-admin`（店长添加店员用）
 
@@ -86,7 +83,7 @@ update bookstore.stores set status = 'disabled' where id = '书店 ID';   -- 恢
 - 任何已登录用户都可以调用 `apply_for_store` 申请开店（每个账号只能有一家书店），申请人成为该店店长；书店为“待审核”状态，审核通过前不能访问任何数据。
 - 已登录用户只有在 `bookstore.staff` 中、状态为 `active`、且所属书店**已审核通过**、未停用时才能访问数据。同项目其他应用的用户虽然在同一个 `auth.users` 里，也看不到任何书店数据。
 - 店长、店员只能访问本店数据。
-- 平台管理员只能通过 `list_store_applications` 查看开店申请资料（书店名、地址、电话、申请说明、申请人姓名和邮箱），通过 `review_store_application` 审核；对所有书店的表、视图、RPC、存储文件都没有权限。
+- 平台管理员只能通过 `list_store_applications` 查看开店申请资料（书店名、地址、电话、申请说明、申请人姓名和邮箱、启用状态），通过 `review_store_application` 审核，通过 `set_store_status` 停用 / 启用；对所有书店的表、视图、其他 RPC、存储文件都没有权限。
 - 书店的启用状态、审核状态、人员的角色和所属书店，客户端都不能直接修改。
 - 只有店长可以：录入汇率、改书店设置、维护会费方案、手动调整会员有效期、作废销售单、添加店员。
 - 店员不能修改已有书籍的价格。
@@ -142,6 +139,7 @@ const { data } = await supabase.storage.from('bookstore-receipts').createSignedU
 | `my_store_application()` | 自己所属书店的审核状态、驳回原因 | 已登录用户 |
 | `list_store_applications(p_status?)` | 开店申请列表（只有申请资料） | 平台管理员 |
 | `review_store_application(p_store, p_approve, p_note?)` | 通过 / 驳回（驳回须填原因） | 平台管理员 |
+| `set_store_status(p_store, p_active, p_reason?)` | 停用（须填原因）/ 重新启用已通过的书店 | 平台管理员 |
 
 ### 视图
 

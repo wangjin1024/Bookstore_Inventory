@@ -383,7 +383,14 @@ export function StoreStatusPage() {
     sub = '开店申请已通过'
     body = <p style={{ margin: 0 }}>「<b>{app.store_name}</b>」已审核通过，刷新即可开始使用。</p>
   } else {
-    body = <p style={{ margin: 0 }}>「<b>{app.store_name}</b>」已停用，暂时不能使用。如有疑问请联系平台运营方。</p>
+    sub = '书店已停用'
+    body = (
+      <>
+        <p style={{ margin: 0 }}>「<b>{app.store_name}</b>」已于 {formatDateTime(app.disabled_at)} 被平台停用，暂时不能使用。书店数据都还保留着。</p>
+        {app.disabled_reason && <div className="banner error">原因：{app.disabled_reason}</div>}
+        <p className="small muted" style={{ margin: 0 }}>如有疑问请联系平台运营方；重新启用后刷新即可继续使用。</p>
+      </>
+    )
   }
 
   if (editing && app) {
@@ -412,7 +419,7 @@ export function StoreStatusPage() {
           {app?.approval_status === 'rejected' && app.is_applicant && (
             <button type="button" className="btn lg block" onClick={() => startEdit(app)}>修改并重新提交</button>
           )}
-          {(app?.approval_status === 'pending' || (app?.approval_status === 'approved' && app.store_status === 'active')) && (
+          {(app?.approval_status === 'pending' || app?.approval_status === 'approved') && (
             <button type="button" className="btn lg block" disabled={busy} onClick={refresh}>{busy ? '刷新中…' : '刷新审核状态'}</button>
           )}
           <button type="button" className="btn outline block" onClick={() => signOut()}>退出登录</button>

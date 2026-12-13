@@ -1,5 +1,5 @@
 -- 本地冒烟测试：在 stub_supabase.sql + 全部迁移之后执行。
--- 覆盖：自助开店与平台审核、平台管理员无权访问书店数据、多店隔离、角色权限、计价、扫码卖书、小费、作废、开卡续期、借书、还书、押金、逾期拦截、存储路径。
+-- 覆盖：自助开店与平台审核、平台停用书店、平台管理员无权访问书店数据、多店隔离、角色权限、计价、扫码卖书、小费、作废、开卡续期、借书、还书、押金、逾期拦截、存储路径。
 \set ON_ERROR_STOP on
 \set QUIET on
 \o /dev/null
@@ -263,6 +263,7 @@ reset role;
 \echo '== 平台管理员：只能审核开店申请，不能访问任何书店数据'
 select test.login('00000000-0000-0000-0000-0000000000a1');
 set role authenticated;
+select test.expect_error($$select bookstore.apply_for_store('平台自营书店', '管理员')$$, '%平台管理员账号不能开店%');
 select test.eq((select count(*) from bookstore.list_store_applications('pending')), 2::bigint, '待审核申请 2 个');
 select test.eq((select count(*) from bookstore.list_store_applications()), 4::bigint, '全部申请（含已通过的书店）');
 select test.eq((select applicant_email from bookstore.list_store_applications('pending') where store_id = (select id from app6)), 'new-a@test', '能看到申请人邮箱');
@@ -317,12 +318,41 @@ select test.eq((select approval_status::text from bookstore.my_store_application
 select test.eq((select review_note from bookstore.my_store_application()), null::text, '重新提交后清空驳回原因');
 reset role;
 
-\echo '== 停用书店后，该店管理员失去访问'
--- 平台管理员不能停用书店；需要时由运营方在 SQL 编辑器中执行
-update bookstore.stores set status = 'disabled' where id = '22222222-2222-2222-2222-222222222222';
+\echo '== 平台管理员停用 / 启用书店'
+select test.login('00000000-0000-0000-0000-0000000000a4');
+set role authenticated;
+select test.expect_error($$select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', false, '自己停用')$$, '%只有平台管理员%');
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select test.expect_error($$select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', false)$$, '%停用时请填写原因%');
+select test.expect_error(format('select bookstore.set_store_status(%L, false, %L)', (select id from app7), 'x'), '%已审核通过%');
+select test.expect_error($$select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', true)$$, '%已经是启用状态%');
+select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', false, '多次投诉，暂停使用');
+select test.eq((select store_status::text from bookstore.list_store_applications() where store_id = '22222222-2222-2222-2222-222222222222'), 'disabled', '列表显示已停用');
+select test.eq((select disabled_reason from bookstore.list_store_applications() where store_id = '22222222-2222-2222-2222-222222222222'), '多次投诉，暂停使用', '列表显示停用原因');
+select test.expect_error($$select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', false, '再停')$$, '%已经停用%');
+select test.eq((select count(*) from bookstore.stores), 0::bigint, '停用权限不带来任何书店数据访问');
+reset role;
+
+\echo '== 停用书店后，该店管理员失去访问并看到原因'
 select test.login('00000000-0000-0000-0000-0000000000a4');
 set role authenticated;
 select test.eq((select count(*) from bookstore.stores), 0::bigint, '停用书店的店长看不到任何数据');
+select test.eq((select store_status::text from bookstore.my_store_application()), 'disabled', '店长看到书店已停用');
+select test.eq((select disabled_reason from bookstore.my_store_application()), '多次投诉，暂停使用', '店长看到停用原因');
+select test.expect_error($$update bookstore.stores set disabled_reason = null where id = '22222222-2222-2222-2222-222222222222'$$, '%permission denied%');
+reset role;
+
+\echo '== 重新启用后恢复访问'
+select test.login('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', true);
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000a4');
+set role authenticated;
+select test.eq((select count(*) from bookstore.stores), 1::bigint, '重新启用后店长恢复访问');
+select test.eq((select disabled_reason from bookstore.stores), null::text, '启用后清空停用原因');
 reset role;
 
 \echo 'ALL TESTS PASSED'

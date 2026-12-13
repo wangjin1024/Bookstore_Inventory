@@ -49,9 +49,11 @@ export interface MyStoreApplication {
   applied_at: string
   reviewed_at: string | null
   is_applicant: boolean
+  disabled_at: string | null
+  disabled_reason: string | null
 }
 
-/** bookstore.list_store_applications()：平台管理员审核用，只含申请资料 */
+/** bookstore.list_store_applications()：平台管理员审核 / 停用用，只含申请资料和启用状态 */
 export interface StoreApplication {
   store_id: string
   store_name: string
@@ -64,6 +66,9 @@ export interface StoreApplication {
   reviewed_at: string | null
   applicant_name: string | null
   applicant_email: string | null
+  store_status: RecordStatus
+  disabled_at: string | null
+  disabled_reason: string | null
 }
 
 export interface Staff {
