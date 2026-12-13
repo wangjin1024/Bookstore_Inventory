@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v0.3 |
+| 文档版本 | v0.4 |
 | 日期 | 2026-12-13 |
 | 状态 | 需求已确认，可进入设计与开发 |
 | 适用范围 | MVP（第一期） |
@@ -13,6 +13,7 @@
 | v0.1 | 初稿 |
 | v0.2 | 按需求方确认：会员价改为书店统一折扣率；人民币价按汇率自动换算，可逐本覆盖；借阅与销售共用库存；会费需记录收款；借书收押金（可为 0）；会员同时可借本数上限；支持多家书店；可沿用已有实体卡号 |
 | v0.3 | 汇率由店长每天开店时手动输入（参考 Google 汇率）；人民币价向下取整到 1 元；收银填实收金额，多付差额记为小费；有逾期未还不能借书；书籍可标记不参与会员折扣；押金按每本收；主要设备为手机与平板；界面风格为温暖书店风、简体中文 |
+| v0.4 | 技术方案确定为 Supabase：与现有项目共用，使用独立 schema `bookstore` 隔离 |
 
 ---
 
@@ -422,12 +423,12 @@ PaymentProof       收款凭据    id, payment_id, file_url, uploaded_at
 | 视觉风格 | 温暖书店风：米白底、墨绿主色、砖红强调、标题用衬线字体（详见 UI 设计方案） |
 | 时区 | 按书店所在时区（默认 Asia/Singapore）记录与展示时间 |
 
-### 建议技术方案（供研发参考）
-- 前端：React / Next.js 响应式网页，扫码使用 ZXing 或 html5-qrcode；
-- 后端：Node.js（Next.js API / NestJS）或 Python（FastAPI），REST API；
-- 数据库：PostgreSQL；
-- 文件存储：S3 兼容的对象存储；
-- 部署：云服务器或 Serverless，单实例即可满足 MVP。
+### 技术方案
+- 前端：React / Next.js 响应式网页（PWA），扫码使用 ZXing 或 html5-qrcode；
+- 后端：**Supabase**（Postgres + Auth + Storage + RPC），与现有项目共用一个 Supabase 项目，所有表放在独立 schema `bookstore` 中隔离；
+- 业务规则（计价、扣库存、收款、借还、押金）在数据库 RPC 中实现，保证原子性和并发安全；权限由 RLS 控制；
+- 收款凭据与图片存放在私有存储桶 `bookstore-receipts` / `bookstore-assets`，按书店 ID 分目录，通过临时签名链接查看；
+- 数据库脚本与部署说明见 `supabase/README.md`。
 
 ---
 
