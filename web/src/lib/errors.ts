@@ -1,0 +1,20 @@
+/** 把 Supabase / PostgREST 错误转成给店员看的中文提示 */
+export function errorMessage(err: unknown): string {
+  if (!err) return '未知错误'
+  const e = err as { message?: string; code?: string; details?: string }
+  const msg = e.message ?? String(err)
+  if (/Invalid login credentials/i.test(msg)) return '账号或密码错误'
+  if (/Email not confirmed/i.test(msg)) return '账号尚未验证，请联系管理员'
+  if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return '网络连接失败，请检查网络后重试'
+  if (/row-level security|permission denied/i.test(msg)) return '没有权限执行此操作'
+  if (e.code === '23505' || /duplicate key/i.test(msg)) {
+    if (/isbn13/.test(msg + (e.details ?? ''))) return '本店已有这个 ISBN 的书'
+    if (/card_no/.test(msg + (e.details ?? ''))) return '会员卡号已存在'
+    if (/phone/.test(msg + (e.details ?? ''))) return '这个手机号已登记过会员'
+    return '数据重复，已存在相同记录'
+  }
+  if (/schema must be one of|Invalid schema/i.test(msg)) {
+    return '数据库尚未开放 bookstore schema，请在 Supabase 的 Data API 设置中添加'
+  }
+  return msg
+}
