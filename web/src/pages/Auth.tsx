@@ -111,15 +111,20 @@ export function ChangePasswordPage() {
 }
 
 export function NoAccessPage() {
-  const { signOut, session } = useSession()
+  const { signOut, session, staff, staffError } = useSession()
+  const reason = staffError
+    ? <>已登录 {session?.user.email}，但读取账号信息失败：<b>{staffError}</b></>
+    : staff && staff.status !== 'active'
+      ? <>{session?.user.email} 的书店账号已被停用，请联系店长或平台管理员。</>
+      : staff
+        ? <>{session?.user.email} 所属的书店已停用或不存在，请联系平台管理员。</>
+        : <>{session?.user.email} 能登录，但还没有开通书店系统（bookstore.staff 中没有这个账号）。请联系平台管理员。</>
   return (
     <div className="login-wrap">
       <div className="login-box">
-        <Brand sub="账号未开通" />
+        <Brand sub={staffError ? '无法读取账号' : '账号未开通'} />
         <div className="card stack">
-          <p style={{ margin: 0 }}>
-            {session?.user.email} 还没有开通书店系统，或者账号/书店已被停用。请联系平台管理员。
-          </p>
+          <p style={{ margin: 0 }}>{reason}</p>
           <button className="btn outline block" onClick={() => signOut()}>退出登录</button>
         </div>
       </div>

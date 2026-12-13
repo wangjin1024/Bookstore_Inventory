@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { todayIn } from './format'
+import { errorMessage } from './errors'
 import type { ExchangeRate, Staff, Store } from './types'
 
 const SELECTED_STORE_KEY = 'bookstore.selectedStore'
@@ -10,6 +11,8 @@ interface SessionState {
   loading: boolean
   session: Session | null
   staff: Staff | null
+  /** 读取账号信息失败的原因（如 schema 未开放）；为空表示读取成功 */
+  staffError: string | null
   /** 当前操作的书店：店长/店员为所属书店；平台管理员为所选书店 */
   store: Store | null
   isSuperAdmin: boolean
@@ -39,6 +42,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false)
   const [staff, setStaff] = useState<Staff | null>(null)
   const [staffLoaded, setStaffLoaded] = useState(false)
+  const [staffError, setStaffError] = useState<string | null>(null)
   const [store, setStore] = useState<Store | null>(null)
   const [loadedStoreId, setLoadedStoreId] = useState<string | null>(null)
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(() =>
@@ -64,7 +68,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setStaffLoaded(true)
       return
     }
-    const { data } = await supabase.from('staff').select('*').eq('id', userId).maybeSingle()
+    const { data, error } = await supabase.from('staff').select('*').eq('id', userId).maybeSingle()
+    setStaffError(error ? errorMessage(error) : null)
     setStaff((data as Staff | null) ?? null)
     setStaffLoaded(true)
   }, [userId])
@@ -135,6 +140,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       loading: !authReady || (Boolean(userId) && !staffLoaded),
       session,
       staff,
+      staffError,
       store,
       isSuperAdmin,
       storeLoading: Boolean(storeId) && loadedStoreId !== storeId,
@@ -150,7 +156,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       selectStore,
       signOut,
     }),
-    [authReady, userId, staffLoaded, session, staff, store, isSuperAdmin, storeId, loadedStoreId, rateStoreId, todayRate, latest, today,
+    [authReady, userId, staffLoaded, session, staff, staffError, store, isSuperAdmin, storeId, loadedStoreId, rateStoreId, todayRate, latest, today,
      refreshStaff, refreshStore, refreshRate, selectStore, signOut],
   )
 
