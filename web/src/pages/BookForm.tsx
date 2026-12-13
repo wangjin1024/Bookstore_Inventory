@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useSession, useStore } from '../lib/session'
 import { normalizeIsbn } from '../lib/isbn'
@@ -62,7 +62,10 @@ function BookForm({ id }: { id?: string }) {
   const { effectiveRate, staff } = useSession()
   const toast = useToast()
   const navigate = useNavigate()
+  const location = useLocation()
   const isNew = !id
+  /** 保存后回到进来之前的页面（书籍列表、收银、借书等）；直接打开链接时回书籍列表 */
+  const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate('/books', { replace: true }))
   const canEditPrice = isNew || staff?.role !== 'staff'
 
   const [book, setBook] = useState<BookPrice | null>(null)
@@ -158,12 +161,12 @@ function BookForm({ id }: { id?: string }) {
           if (e2) throw e2
         }
         toast.ok(`已保存《${row.title}》${qty > 0 ? `，入库 ${qty} 本` : ''}`)
-        navigate(`/books/${data.id}`, { replace: true })
+        goBack()
       } else {
         const { error } = await supabase.from('books').update(row).eq('id', id!)
         if (error) throw error
-        toast.ok('已保存')
-        load()
+        toast.ok(`已保存《${row.title}》`)
+        goBack()
       }
     } catch (e) { toast.error(e) } finally { setBusy(false) }
   }
@@ -194,7 +197,7 @@ function BookForm({ id }: { id?: string }) {
             {existing && (
               <div className="banner warn">
                 <span>本店已有《{existing.title}》（库存 {existing.stock_qty}）</span>
-                <a href={`/books/${existing.id}`} onClick={(e) => { e.preventDefault(); navigate(`/books/${existing.id}`) }}>去入库</a>
+                <a href={`/books/${existing.id}`} onClick={(e) => { e.preventDefault(); navigate(`/books/${existing.id}`, { replace: true }) }}>去入库</a>
               </div>
             )}
             <label className="field">书名 *<input className="input" value={form.title} onChange={(e) => set({ title: e.target.value })} /></label>

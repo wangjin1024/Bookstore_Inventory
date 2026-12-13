@@ -13,6 +13,7 @@
 | `migrations/20261213000500_bookstore_self_signup.sql` | 自助注册开店、平台审核；平台管理员不再能访问书店数据 |
 | `migrations/20261213000600_bookstore_platform_disable.sql` | 平台管理员停用 / 启用书店（须填原因） |
 | `functions/bookstore-admin/` | Edge Function：店长为本店创建店员账号、重置店员密码 |
+| `functions/bookstore-isbn/` | Edge Function：按 ISBN 从国家图书馆查书名、作者、出版社（免费，可选） |
 | `tests/` | 本地测试：模拟 Supabase 环境 + 冒烟测试 |
 
 ## 部署到现有项目
@@ -76,6 +77,17 @@ from auth.users where email = '你的邮箱';
 店长本人忘记密码时，在登录页点「忘记密码」通过邮件重置。
 
 没有部署这个函数时，也可以手动开店员账号：在控制台 **Authentication → Add user** 创建账号，再在 SQL Editor 新增一条 `bookstore.staff`（`id` 为该用户 ID，`store_id` 为书店 ID，`role` 为 `staff`）。
+
+### 6. 部署 Edge Function `bookstore-isbn`（可选：中文书自动填写书目）
+
+录入新书时，系统按 ISBN 自动填写书名、作者、出版社。Google Books、Open Library 收录的中文书很少，这个函数改从**中国国家图书馆联机目录**（opac.nlc.cn）查询，免费、不需要 key。
+
+- 部署方式同上：控制台新建名为 `bookstore-isbn` 的函数，粘贴 `functions/bookstore-isbn/index.ts` → Deploy → **关闭 Verify JWT**；或 `supabase functions deploy bookstore-isbn --no-verify-jwt --project-ref <项目 ref>`。
+- 前端对 978-7 开头（中国大陆出版）的书先查国图，查不到再查 Google Books、Open Library；其他书反过来。函数没部署或查询失败时自动跳过，不影响录书。
+- 只有已登录用户能调用，避免被当成公开代理。
+- 国图没有公开 API，函数解析的是网页查询结果：网页改版、访问受限或速度慢时会查不到（单次最多等 12 秒）。请只在录入新书时按需查询，不要批量抓取。
+
+部署后可以在浏览器里登录书店系统，进入「书籍 → 新增」，输入一本中文书的 ISBN（如 9787506365437）看能否自动填写。
 
 ## 权限模型
 

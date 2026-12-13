@@ -19,7 +19,14 @@ export function BooksPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const filter = (params.get('filter') as Filter) || 'all'
-  const [q, setQ] = useState(params.get('q') ?? '')
+  const [q, setQState] = useState(params.get('q') ?? '')
+  /** 搜索词同时记在网址里，从书籍详情返回时还在 */
+  const setQ = (v: string) => {
+    setQState(v)
+    const next = new URLSearchParams(params)
+    if (v.trim()) next.set('q', v); else next.delete('q')
+    setParams(next, { replace: true })
+  }
   const [rows, setRows] = useState<BookPrice[] | null>(null)
   const [total, setTotal] = useState(0)
   const [limit, setLimit] = useState(PAGE)

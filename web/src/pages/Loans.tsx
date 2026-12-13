@@ -42,7 +42,7 @@ function LendPanel() {
   const [member, setMember] = useState<MemberOverview | null>(null)
   const [books, setBooks] = useState<BookPrice[]>([])
   const [payment, setPayment] = useState<PaymentState>(emptyPayment())
-  const [notice, setNotice] = useState<{ kind: 'warn' | 'error'; text: string; isbn?: string } | null>(null)
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'warn' | 'error'; text: string; isbn?: string } | null>(null)
   const [memberChoices, setMemberChoices] = useState<MemberOverview[] | null>(null)
   const [bookChoices, setBookChoices] = useState<BookPrice[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -64,10 +64,18 @@ function LendPanel() {
 
   const pickMember = (m: MemberOverview) => {
     setMemberChoices(null)
+    // 再次扫到同一位会员：保留已扫的书
+    if (member?.id === m.id) {
+      setNotice({ kind: 'ok', text: `已是当前会员 ${m.name}，继续扫描要借的书` })
+      return
+    }
+    // 换成另一位会员：已扫的书属于上一位会员，先确认
+    if (member && books.length > 0
+        && !confirm(`换成会员 ${m.name}？已扫描的 ${books.length} 本书会从清单中移除。`)) return
     setMember(m)
     setBooks([])
     const why = memberBlock(m)
-    setNotice(why ? { kind: 'error', text: why } : null)
+    setNotice(why ? { kind: 'error', text: why } : { kind: 'ok', text: `已识别会员 ${m.name}，请扫描要借的书` })
   }
 
   const addBook = (b: BookPrice) => {
@@ -77,7 +85,8 @@ function LendPanel() {
     if (b.status !== 'listed') { setNotice({ kind: 'warn', text: `《${b.title}》已下架` }); return }
     if (b.available_qty < 1) { setNotice({ kind: 'error', text: `《${b.title}》没有可借的库存（在店 ${b.stock_qty}，在借 ${b.on_loan_qty}）` }); return }
     if (books.length >= remaining) { setNotice({ kind: 'error', text: `超过借阅上限：已借 ${member.active_loans} 本，上限 ${member.loan_limit} 本` }); return }
-    setNotice(null)
+    const left = remaining - books.length - 1
+    setNotice({ kind: 'ok', text: `已加入《${b.title}》${left > 0 ? `，还可借 ${left} 本` : '，已达借阅上限'}` })
     setBooks((xs) => [...xs, b])
   }
 
@@ -198,6 +207,8 @@ function ReturnPanel() {
   const borrowed = () => supabase.from('loan_overview').select('*').eq('store_id', store.id).eq('status', 'borrowed')
 
   const onCode = async (code: string) => {
+    // 正在处理一本书（弹窗打开）时，先不接新的扫码，免得把当前这本换掉
+    if (current || candidates) return
     setNotice(null)
     try {
       const isbn = normalizeIsbn(code)
