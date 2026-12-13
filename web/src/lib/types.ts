@@ -13,6 +13,8 @@ export type PaymentType =
   | 'deposit_deduct'
 export type LoanStatus = 'borrowed' | 'returned' | 'lost'
 export type MemberState = 'active' | 'expired' | 'no_membership' | 'disabled'
+/** 开店申请：待审核 / 已通过 / 已驳回 */
+export type StoreApproval = 'pending' | 'approved' | 'rejected'
 
 export interface Store {
   id: string
@@ -30,7 +32,43 @@ export interface Store {
   default_deposit: number
   deposit_currency: Currency
   block_borrow_when_overdue: boolean
+  approval_status: StoreApproval
   created_at: string
+}
+
+/** bookstore.my_store_application()：当前用户所属书店的申请状态 */
+export interface MyStoreApplication {
+  store_id: string
+  store_name: string
+  address: string | null
+  phone: string | null
+  application_note: string | null
+  approval_status: StoreApproval
+  store_status: RecordStatus
+  review_note: string | null
+  applied_at: string
+  reviewed_at: string | null
+  is_applicant: boolean
+  disabled_at: string | null
+  disabled_reason: string | null
+}
+
+/** bookstore.list_store_applications()：平台管理员审核 / 停用用，只含申请资料和启用状态 */
+export interface StoreApplication {
+  store_id: string
+  store_name: string
+  address: string | null
+  phone: string | null
+  application_note: string | null
+  approval_status: StoreApproval
+  review_note: string | null
+  applied_at: string
+  reviewed_at: string | null
+  applicant_name: string | null
+  applicant_email: string | null
+  store_status: RecordStatus
+  disabled_at: string | null
+  disabled_reason: string | null
 }
 
 export interface Staff {

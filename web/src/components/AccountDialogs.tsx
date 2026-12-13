@@ -34,24 +34,22 @@ export function CredentialsDialog({ title, email, password, existing, onClose }:
   )
 }
 
-/** 添加店员 / 店长（调用 Edge Function） */
-export function AddStaffDialog({ storeId, allowOwner, onClose, onDone }: {
+/** 店长添加店员（调用 Edge Function） */
+export function AddStaffDialog({ storeId, onClose, onDone }: {
   storeId: string
-  allowOwner: boolean
   onClose: () => void
   onDone: () => void
 }) {
   const toast = useToast()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<'owner' | 'staff'>('staff')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CreatedAccount | null>(null)
 
   const submit = async () => {
     setBusy(true)
     try {
-      setResult(await createStaffAccount({ email: email.trim(), name: name.trim(), role, store_id: storeId }))
+      setResult(await createStaffAccount({ email: email.trim(), name: name.trim(), store_id: storeId }))
       onDone()
     } catch (e) { toast.error(e) } finally { setBusy(false) }
   }
@@ -60,15 +58,9 @@ export function AddStaffDialog({ storeId, allowOwner, onClose, onDone }: {
     return <CredentialsDialog title="账号已创建" email={result.email} password={result.temp_password} existing={result.existing} onClose={onClose} />
   }
   return (
-    <Modal title="添加人员" onClose={onClose}>
+    <Modal title="添加店员" onClose={onClose}>
       <label className="field">姓名<input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
       <label className="field">登录邮箱<input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-      {allowOwner && (
-        <div className="segmented full">
-          <button type="button" className={role === 'staff' ? 'on' : ''} onClick={() => setRole('staff')}>店员</button>
-          <button type="button" className={role === 'owner' ? 'on' : ''} onClick={() => setRole('owner')}>店长</button>
-        </div>
-      )}
       <div className="xs muted">系统会生成临时密码，对方首次登录后修改。店员可以收银、借还书、录书，但不能改价格和书店设置。</div>
       <button type="button" className="btn lg block" disabled={busy || !name.trim() || !email.trim()} onClick={submit}>{busy ? '创建中…' : '创建账号'}</button>
     </Modal>

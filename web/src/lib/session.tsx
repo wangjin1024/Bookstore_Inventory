@@ -1,11 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { todayIn } from './format'
 import { errorMessage } from './errors'
 import type { ExchangeRate, Staff, Store } from './types'
-
-const SELECTED_STORE_KEY = 'bookstore.selectedStore'
 
 interface SessionState {
   loading: boolean
@@ -13,12 +11,13 @@ interface SessionState {
   staff: Staff | null
   /** 读取账号信息失败的原因（如 schema 未开放）；为空表示读取成功 */
   staffError: string | null
-  /** 当前操作的书店：店长/店员为所属书店；平台管理员为所选书店 */
+  /** 当前操作的书店：店长/店员的所属书店（需审核通过且未停用）；平台管理员始终为空 */
   store: Store | null
+  /** 平台管理员：只能审核开店申请，不能进入任何书店 */
   isSuperAdmin: boolean
   /** 已选定书店、但书店资料还在加载中 */
   storeLoading: boolean
-  /** 店长或平台管理员 */
+  /** 店长 */
   isOwner: boolean
   /** 汇率是否已加载（加载前不要判断“今日未录入”） */
   rateReady: boolean
@@ -31,7 +30,6 @@ interface SessionState {
   refreshStaff: () => Promise<void>
   refreshStore: () => Promise<void>
   refreshRate: () => Promise<void>
-  selectStore: (storeId: string | null) => void
   signOut: () => Promise<void>
 }
 
@@ -45,9 +43,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [staffError, setStaffError] = useState<string | null>(null)
   const [store, setStore] = useState<Store | null>(null)
   const [loadedStoreId, setLoadedStoreId] = useState<string | null>(null)
-  const [selectedStoreId, setSelectedStoreId] = useState<string | null>(() =>
-    localStorage.getItem(SELECTED_STORE_KEY),
-  )
   const [rates, setRates] = useState<ExchangeRate[]>([])
   const [rateStoreId, setRateStoreId] = useState<string | null>(null)
 
@@ -62,13 +57,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const userId = session?.user.id ?? null
 
+  // 只采用最后一次请求的结果：注册后立即提交开店申请时，可能有一次更早的读取晚返回
+  const staffSeq = useRef(0)
   const refreshStaff = useCallback(async () => {
-    if (!userId) {
+    const seq = ++staffSeq.current
+    // 现取当前登录用户，避免刚注册 / 登录时回调里拿到旧的 userId
+    const { data: auth } = await supabase.auth.getSession()
+    const uid = auth.session?.user.id ?? null
+    if (!uid) {
+      if (seq !== staffSeq.current) return
       setStaff(null)
+      setStaffError(null)
       setStaffLoaded(true)
       return
     }
-    const { data, error } = await supabase.from('staff').select('*').eq('id', userId).maybeSingle()
+    const { data, error } = await supabase.from('staff').select('*').eq('id', uid).maybeSingle()
+    if (seq !== staffSeq.current) return
     setStaffError(error ? errorMessage(error) : null)
     setStaff((data as Staff | null) ?? null)
     setStaffLoaded(true)
@@ -80,7 +84,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [refreshStaff])
 
   const isSuperAdmin = staff?.role === 'super_admin'
-  const storeId = isSuperAdmin ? selectedStoreId : (staff?.store_id ?? null)
+  const storeId = isSuperAdmin ? null : (staff?.store_id ?? null)
 
   const refreshStore = useCallback(async () => {
     if (!storeId) {
@@ -121,16 +125,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const latest = rates.find((r) => r.rate_date <= today) ?? null
   const todayRate = latest && latest.rate_date === today ? latest : null
 
-  const selectStore = useCallback((id: string | null) => {
-    if (id) localStorage.setItem(SELECTED_STORE_KEY, id)
-    else localStorage.removeItem(SELECTED_STORE_KEY)
-    setSelectedStoreId(id)
-  }, [])
-
   const signOut = useCallback(async () => {
     await supabase.auth.signOut()
-    localStorage.removeItem(SELECTED_STORE_KEY)
-    setSelectedStoreId(null)
     setStaff(null)
     setStore(null)
   }, [])
@@ -144,7 +140,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       store,
       isSuperAdmin,
       storeLoading: Boolean(storeId) && loadedStoreId !== storeId,
-      isOwner: isSuperAdmin || staff?.role === 'owner',
+      isOwner: staff?.role === 'owner',
       rateReady: Boolean(storeId) && rateStoreId === storeId,
       todayRate,
       effectiveRate: latest ? Number(latest.sgd_to_cny) : null,
@@ -153,11 +149,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       refreshStaff,
       refreshStore,
       refreshRate,
-      selectStore,
       signOut,
     }),
     [authReady, userId, staffLoaded, session, staff, staffError, store, isSuperAdmin, storeId, loadedStoreId, rateStoreId, todayRate, latest, today,
-     refreshStaff, refreshStore, refreshRate, selectStore, signOut],
+     refreshStaff, refreshStore, refreshRate, signOut],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
