@@ -47,7 +47,7 @@ export function Layout() {
           </NavLink>
         ))}
         {isSuperAdmin && (
-          <NavLink to="/platform" className={store ? 'nav-desktop-only' : undefined}><Icon name="store" />书店列表</NavLink>
+          <NavLink to="/platform"><Icon name="store" />开店审核</NavLink>
         )}
         <a href="#logout" className="nav-extra nav-desktop-only" onClick={(e) => { e.preventDefault(); signOut() }}>
           <Icon name="logout" />退出
@@ -74,12 +74,11 @@ export function Layout() {
 
 /** 手机上「记录」「设置」「退出」不在底部栏，放在首页底部 */
 export function MobileMoreLinks() {
-  const { signOut, isSuperAdmin } = useSession()
+  const { signOut } = useSession()
   return (
     <div className="card stack" style={{ gap: 0, padding: '4px 16px' }}>
       <Link to="/records" className="list-row list-link"><Icon name="records" /><span className="grow">收款记录与每日汇总</span></Link>
       <Link to="/settings" className="list-row list-link"><Icon name="settings" /><span className="grow">书店设置</span></Link>
-      {isSuperAdmin && <Link to="/platform" className="list-row list-link"><Icon name="store" /><span className="grow">书店列表（平台管理）</span></Link>}
       <a href="#logout" className="list-row list-link" onClick={(e) => { e.preventDefault(); signOut() }}>
         <Icon name="logout" /><span className="grow">退出登录</span>
       </a>

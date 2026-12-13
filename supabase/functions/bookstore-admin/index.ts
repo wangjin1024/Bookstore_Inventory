@@ -3,9 +3,9 @@
 //   create_staff   —— 创建登录账号（或绑定已有账号）并写入 bookstore.staff
 //   reset_password —— 重置店员 / 店长的密码，返回新的临时密码
 //
-// 权限与数据库 RLS 一致：
-//   平台管理员：可为任何书店创建店长或店员、重置任何书店人员的密码
-//   店长：只能为本店创建店员、重置本店店员的密码
+// 权限与数据库 RLS 一致：只有店长可以调用，且只能为本店创建店员、重置本店店员的密码。
+// 书店审核通过且未停用时才可用。平台管理员不能调用（它只能审核开店申请，不能接触书店的人员和数据）。
+// 店长本人忘记密码时，在登录页用「忘记密码」通过邮件重置。
 //
 // 部署：supabase functions deploy bookstore-admin（或在控制台 Edge Functions 页面新建同名函数并粘贴本文件）
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -31,6 +31,7 @@ function tempPassword(len = 10): string {
 }
 
 interface Staff { id: string; store_id: string | null; name: string; role: 'super_admin' | 'owner' | 'staff'; status: string }
+interface Store { id: string; status: string; approval_status: string }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
@@ -49,8 +50,12 @@ Deno.serve(async (req) => {
 
     const { data: caller } = await db.from('staff').select('*').eq('id', userData.user.id).maybeSingle<Staff>()
     if (!caller || caller.status !== 'active') throw new HttpError(403, '没有书店系统的权限')
-    const isSuper = caller.role === 'super_admin'
-    if (!isSuper && caller.role !== 'owner') throw new HttpError(403, '只有店长或平台管理员可以管理账号')
+    if (caller.role !== 'owner' || !caller.store_id) throw new HttpError(403, '只有店长可以管理本店账号')
+    const { data: myStore } = await db.from('stores').select('id, status, approval_status')
+      .eq('id', caller.store_id).maybeSingle<Store>()
+    if (!myStore || myStore.status !== 'active' || myStore.approval_status !== 'approved') {
+      throw new HttpError(403, '书店尚未审核通过或已停用')
+    }
 
     const body = await req.json().catch(() => ({}))
 
@@ -58,15 +63,11 @@ Deno.serve(async (req) => {
     if (body.action === 'create_staff') {
       const email = String(body.email ?? '').trim().toLowerCase()
       const name = String(body.name ?? '').trim()
-      const role = body.role === 'owner' ? 'owner' : 'staff'
-      const storeId = String(body.store_id ?? '')
+      const role = 'staff'
+      const storeId = caller.store_id
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, '邮箱格式不正确')
       if (!name) throw new HttpError(400, '请填写姓名')
-      if (!isSuper && (storeId !== caller.store_id || role !== 'staff')) {
-        throw new HttpError(403, '店长只能为本店添加店员')
-      }
-      const { data: store } = await db.from('stores').select('id').eq('id', storeId).maybeSingle()
-      if (!store) throw new HttpError(400, '书店不存在')
+      if (body.store_id && body.store_id !== storeId) throw new HttpError(403, '只能为本店添加店员')
 
       const password = tempPassword()
       let userId: string
@@ -102,7 +103,7 @@ Deno.serve(async (req) => {
     if (body.action === 'reset_password') {
       const { data: target } = await db.from('staff').select('*').eq('id', String(body.staff_id ?? '')).maybeSingle<Staff>()
       if (!target || target.role === 'super_admin') throw new HttpError(404, '找不到这个账号')
-      if (!isSuper && (target.store_id !== caller.store_id || target.role !== 'staff')) {
+      if (target.store_id !== caller.store_id || target.role !== 'staff') {
         throw new HttpError(403, '店长只能重置本店店员的密码')
       }
       const password = tempPassword()

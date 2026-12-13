@@ -20,7 +20,8 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
 
 export interface CreatedAccount { user_id: string; email: string; existing: boolean; temp_password: string | null }
 
-export const createStaffAccount = (p: { email: string; name: string; role: 'owner' | 'staff'; store_id: string }) =>
+/** 店长为本店添加店员 */
+export const createStaffAccount = (p: { email: string; name: string; store_id: string }) =>
   call<CreatedAccount>({ action: 'create_staff', ...p })
 
 export const resetStaffPassword = (staffId: string) =>
