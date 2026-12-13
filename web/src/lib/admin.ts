@@ -11,8 +11,8 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
       const j = await res.json().catch(() => null)
       throw new Error(j?.error ?? error.message)
     }
-    throw new Error(/Failed to send|fetch/i.test(error.message)
-      ? '无法连接服务端函数 bookstore-admin，请确认已部署'
+    throw new Error(/Failed to send|fetch|relay/i.test(error.message)
+      ? '无法连接服务端函数 bookstore-admin：请确认已在 Supabase 部署（名称必须是 bookstore-admin），并在函数设置中关闭 Verify JWT'
       : error.message)
   }
   return data as T

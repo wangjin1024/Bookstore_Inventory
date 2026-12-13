@@ -45,10 +45,12 @@ from auth.users where email = '你的邮箱';
 
 二选一部署：
 
-- **控制台**：Edge Functions → Deploy a new function → 名称填 `bookstore-admin`，把 `functions/bookstore-admin/index.ts` 的内容整段粘贴进去 → Deploy。
-- **CLI**：`supabase functions deploy bookstore-admin --project-ref <项目 ref>`。只部署这一个函数，不影响数据库迁移，也不影响另一个应用的函数。
+- **控制台**：Edge Functions → Deploy a new function → Via Editor → 名称填 `bookstore-admin`，把 `functions/bookstore-admin/index.ts` 的内容整段粘贴进去 → Deploy。部署后进入函数的设置（Details），**关闭 Verify JWT** 并保存。
+- **CLI**：`supabase functions deploy bookstore-admin --no-verify-jwt --project-ref <项目 ref>`。只部署这一个函数，不影响数据库迁移，也不影响另一个应用的函数。
 
-函数会自动读取 Supabase 提供的 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`，不需要另外配置密钥。保持默认的 “Verify JWT” 开启。
+函数会自动读取 Supabase 提供的 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`，不需要另外配置密钥。
+
+为什么关闭 Verify JWT：网关的 JWT 校验会拦下浏览器的跨域预检请求，而且与新版密钥（publishable key / 新的 JWT 签名密钥）不兼容，前端只会看到“无法连接服务端函数”。函数内部已经自己校验登录（`auth.getUser`）和权限（`bookstore.staff` 角色），关闭网关校验是安全的。
 
 部署后，平台管理员在前端「书店列表 → 创建书店」时可以一并填写店长邮箱，系统生成临时密码；店长在「设置 → 人员与账号」里添加店员。
 如果邮箱在同一项目里已有账号（例如另一个应用的用户），函数会直接给它开通书店权限，不改它原来的密码。
