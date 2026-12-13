@@ -74,6 +74,8 @@ function BookForm({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false)
   const [camera, setCamera] = useState(false)
   const [lookingUp, setLookingUp] = useState(false)
+  /** 上次自动填写时各数据源的查询情况 */
+  const [lookupTrace, setLookupTrace] = useState<string[] | null>(null)
   const [existing, setExisting] = useState<BookPrice | null>(null)
   const [moves, setMoves] = useState<StockMovement[]>([])
   const [stockDialog, setStockDialog] = useState<'receive' | 'adjust' | null>(null)
@@ -107,11 +109,13 @@ function BookForm({ id }: { id?: string }) {
   const autofill = async () => {
     if (!isbn13) { toast.info('请先输入正确的 ISBN'); return }
     setLookingUp(true)
-    const info = await fetchBookInfo(isbn13)
+    setLookupTrace(null)
+    const { info, source, trace } = await fetchBookInfo(isbn13)
     setLookingUp(false)
+    setLookupTrace(trace)
     if (!info) { toast.info('没有查到这本书的资料，请手动填写'); return }
     setForm((f) => ({ ...f, title: f.title || info.title, author: f.author || (info.author ?? ''), publisher: f.publisher || (info.publisher ?? '') }))
-    toast.ok('已自动填写书名、作者、出版社，请核对')
+    toast.ok(`已从${source}自动填写书名、作者、出版社，请核对`)
   }
 
   useEffect(() => {
@@ -194,6 +198,7 @@ function BookForm({ id }: { id?: string }) {
             </div>
             {camera && <CameraScanner hint="扫描书背 ISBN" onCode={(c) => { setCamera(false); set({ isbn: c }) }} />}
             {form.isbn && !isbn13 && <div className="small danger-text">ISBN 格式或校验位不正确</div>}
+            {isNew && lookupTrace && <div className="xs muted">书目查询：{lookupTrace.join(' · ')}</div>}
             {existing && (
               <div className="banner warn">
                 <span>本店已有《{existing.title}》（库存 {existing.stock_qty}）</span>
