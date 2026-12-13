@@ -30,7 +30,8 @@ function RequireStaff({ children }: { children: ReactNode }) {
 
 /** 需要已选定书店（平台管理员未选书店时去书店列表） */
 function RequireStore({ children }: { children: ReactNode }) {
-  const { store, isSuperAdmin, staff } = useSession()
+  const { store, isSuperAdmin, staff, storeLoading } = useSession()
+  if (storeLoading) return <Loading />
   if (!store) {
     if (isSuperAdmin) return <Navigate to="/platform" replace />
     return staff?.store_id ? <Loading /> : <NoAccessPage />

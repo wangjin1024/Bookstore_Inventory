@@ -118,7 +118,7 @@ export function RecordsPage() {
   )
 }
 
-/** 每日汇总：书款、会费分开；押金单独列，不算营业收入；小费单列 */
+/** 每日汇总：书款、会费、扣除的押金（赔偿）计入收入；收取 / 退还的押金不算收入；小费单列 */
 function DailySummary({ rows }: { rows: DailySummaryRow[] }) {
   const sum = (c: Currency, types: PaymentType[], f: 'amount_due' | 'tip_amount' | 'payment_count' = 'amount_due') =>
     rows.filter((r) => r.currency === c && types.includes(r.type)).reduce((s, r) => s + Number(r[f]), 0)
@@ -130,7 +130,7 @@ function DailySummary({ rows }: { rows: DailySummaryRow[] }) {
   return (
     <section className="grid-auto">
       {currencies.map((c) => {
-        const income = sum(c, ['sale']) + sum(c, ['membership_fee'])
+        const income = sum(c, ['sale']) + sum(c, ['membership_fee']) + sum(c, ['deposit_deduct'])
         const tips = sum(c, ['sale', 'membership_fee', 'deposit_collect'], 'tip_amount')
         return (
           <div key={c} className="card stack" style={{ gap: 6 }}>
@@ -138,7 +138,7 @@ function DailySummary({ rows }: { rows: DailySummaryRow[] }) {
             <dl className="kv">
               <dt>书款</dt><dd>{money(sum(c, ['sale']), c)}（{sum(c, ['sale'], 'payment_count')} 笔）</dd>
               <dt>会费</dt><dd>{money(sum(c, ['membership_fee']), c)}（{sum(c, ['membership_fee'], 'payment_count')} 笔）</dd>
-              <dt>押金扣除</dt><dd>{money(sum(c, ['deposit_deduct']), c)}</dd>
+              <dt>赔偿（扣押金）</dt><dd>{money(sum(c, ['deposit_deduct']), c)}</dd>
               <dt>小费</dt><dd className="ok-text">{money(tips, c)}</dd>
             </dl>
             <div className="xs muted">押金：收 {money(sum(c, ['deposit_collect']), c)} · 退 {money(sum(c, ['deposit_refund']), c)}（不计入收入）</div>

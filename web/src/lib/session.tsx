@@ -13,8 +13,12 @@ interface SessionState {
   /** 当前操作的书店：店长/店员为所属书店；平台管理员为所选书店 */
   store: Store | null
   isSuperAdmin: boolean
+  /** 已选定书店、但书店资料还在加载中 */
+  storeLoading: boolean
   /** 店长或平台管理员 */
   isOwner: boolean
+  /** 汇率是否已加载（加载前不要判断“今日未录入”） */
+  rateReady: boolean
   /** 今日汇率（今天未录入时为 null） */
   todayRate: ExchangeRate | null
   /** 计价使用的汇率：今天的，否则最近一天的 */
@@ -36,10 +40,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [staff, setStaff] = useState<Staff | null>(null)
   const [staffLoaded, setStaffLoaded] = useState(false)
   const [store, setStore] = useState<Store | null>(null)
+  const [loadedStoreId, setLoadedStoreId] = useState<string | null>(null)
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(() =>
     localStorage.getItem(SELECTED_STORE_KEY),
   )
   const [rates, setRates] = useState<ExchangeRate[]>([])
+  const [rateStoreId, setRateStoreId] = useState<string | null>(null)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -74,10 +80,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refreshStore = useCallback(async () => {
     if (!storeId) {
       setStore(null)
+      setLoadedStoreId(null)
       return
     }
     const { data } = await supabase.from('stores').select('*').eq('id', storeId).maybeSingle()
     setStore((data as Store | null) ?? null)
+    setLoadedStoreId(storeId)
   }, [storeId])
 
   useEffect(() => {
@@ -87,6 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refreshRate = useCallback(async () => {
     if (!storeId) {
       setRates([])
+      setRateStoreId(null)
       return
     }
     const { data } = await supabase
@@ -96,6 +105,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .order('rate_date', { ascending: false })
       .limit(5)
     setRates((data as ExchangeRate[]) ?? [])
+    setRateStoreId(storeId)
   }, [storeId])
 
   useEffect(() => {
@@ -127,7 +137,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       staff,
       store,
       isSuperAdmin,
+      storeLoading: Boolean(storeId) && loadedStoreId !== storeId,
       isOwner: isSuperAdmin || staff?.role === 'owner',
+      rateReady: Boolean(storeId) && rateStoreId === storeId,
       todayRate,
       effectiveRate: latest ? Number(latest.sgd_to_cny) : null,
       effectiveRateDate: latest?.rate_date ?? null,
@@ -138,7 +150,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       selectStore,
       signOut,
     }),
-    [authReady, userId, staffLoaded, session, staff, store, isSuperAdmin, todayRate, latest, today,
+    [authReady, userId, staffLoaded, session, staff, store, isSuperAdmin, storeId, loadedStoreId, rateStoreId, todayRate, latest, today,
      refreshStaff, refreshStore, refreshRate, selectStore, signOut],
   )
 

@@ -97,7 +97,7 @@ export function PaymentFields({ storeId, currency, amountDue, value, onChange, d
         </div>
       )}
       {direction === 'in' && tip > 0.0001 && (
-        <div className="banner ok">多付 <b>{money(tip, currency)}</b>，将记为小费</div>
+        <div className="banner ok"><span>多付 <b>{money(tip, currency)}</b>，将记为小费</span></div>
       )}
       {short && <div className="banner error">实收少于应收 {money(amountDue, currency)}</div>}
 

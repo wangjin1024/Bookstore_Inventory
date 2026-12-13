@@ -10,6 +10,7 @@
 | `migrations/20261213000200_bookstore_security.sql` | 身份辅助函数、数据保护触发器、GRANT、RLS 策略 |
 | `migrations/20261213000300_bookstore_functions.sql` | 计价视图与业务 RPC（卖书、作废、会费、借书、还书、入库、汇率） |
 | `migrations/20261213000400_bookstore_storage.sql` | 存储桶 `bookstore-receipts`、`bookstore-assets` 及其策略 |
+| `functions/bookstore-admin/` | Edge Function：创建店长 / 店员账号、重置密码 |
 | `tests/` | 本地测试：模拟 Supabase 环境 + 冒烟测试 |
 
 ## 部署到现有项目
@@ -38,16 +39,21 @@ select id, '平台管理员', 'super_admin', false
 from auth.users where email = '你的邮箱';
 ```
 
-### 4. 创建书店和书店管理员
+### 4. 部署 Edge Function `bookstore-admin`（创建账号用）
 
-平台管理员登录前端后可以直接新增书店（`bookstore.stores`）。
+前端用的是公开的 anon key，不能创建登录账号。`functions/bookstore-admin` 用 service role 代为完成“创建 Auth 账号 + 写入 `bookstore.staff`”，以及重置密码。权限与数据库一致：平台管理员可为任何书店建店长、店员；店长只能为本店建店员。
 
-书店管理员的登录账号需要先存在于 `auth.users`。前端用的是公开的 anon key，不能创建其他用户的账号，所以目前的做法是：
+二选一部署：
 
-1. 在控制台 **Authentication → Add user** 创建账号；
-2. 平台管理员在前端（或 SQL）新增一条 `bookstore.staff`：`id` 为该用户的 ID，`store_id` 为所属书店，`role` 为 `owner`（店长）或 `staff`（店员）。
+- **控制台**：Edge Functions → Deploy a new function → 名称填 `bookstore-admin`，把 `functions/bookstore-admin/index.ts` 的内容整段粘贴进去 → Deploy。
+- **CLI**：`supabase functions deploy bookstore-admin --project-ref <项目 ref>`。只部署这一个函数，不影响数据库迁移，也不影响另一个应用的函数。
 
-之后可以写一个 Edge Function，用 service role 一步完成"创建账号 + 写入 staff"，对应 UI 设计中 W01 的「创建书店并生成账号」。
+函数会自动读取 Supabase 提供的 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`，不需要另外配置密钥。保持默认的 “Verify JWT” 开启。
+
+部署后，平台管理员在前端「书店列表 → 创建书店」时可以一并填写店长邮箱，系统生成临时密码；店长在「设置 → 人员与账号」里添加店员。
+如果邮箱在同一项目里已有账号（例如另一个应用的用户），函数会直接给它开通书店权限，不改它原来的密码。
+
+没有部署这个函数时，也可以手动开账号：在控制台 **Authentication → Add user** 创建账号，再在 SQL Editor 新增一条 `bookstore.staff`（`id` 为该用户 ID，`store_id` 为书店 ID，`role` 为 `owner` 或 `staff`）。
 
 ## 权限模型
 

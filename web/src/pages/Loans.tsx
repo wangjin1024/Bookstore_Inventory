@@ -161,7 +161,7 @@ function LendPanel() {
           )}
           {deposit === 0 && books.length > 0 && <div className="banner ok">这些书不收押金</div>}
           <button type="button" className="btn lg block" disabled={busy || !member || !!block || books.length === 0} onClick={submit}>
-            <Icon name="check" />{busy ? '提交中…' : `确认借出 ${books.length || ''} 本`}
+            <Icon name="check" />{busy ? '提交中…' : books.length ? `确认借出 ${books.length} 本` : '确认借出'}
           </button>
         </section>
       </div>

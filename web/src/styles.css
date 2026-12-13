@@ -328,3 +328,4 @@ h1, h2, h3 { margin: 0; }
   body:has(.print-area) .print-area, body:has(.print-area) .print-area * { visibility: visible; }
   .print-area { position: absolute; left: 0; top: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+.input:disabled, .select:disabled, .textarea:disabled { background: var(--sand); color: var(--muted); border-color: var(--line); }

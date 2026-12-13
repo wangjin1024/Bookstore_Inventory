@@ -17,17 +17,17 @@ const STORE_NAV: NavItem[] = [
 ]
 
 export function Layout() {
-  const { staff, store, isSuperAdmin, isOwner, todayRate, effectiveRate, effectiveRateDate, today, signOut } = useSession()
+  const { staff, store, isSuperAdmin, isOwner, rateReady, todayRate, effectiveRate, effectiveRateDate, today, signOut } = useSession()
   const [rateOpen, setRateOpen] = useState(false)
 
   // 店长每天第一次打开时，若今日未录入汇率，弹出录入窗口（当天关掉后不再自动弹出）
   useEffect(() => {
-    if (!store || !isOwner || todayRate) return
+    if (!store || !isOwner || !rateReady || todayRate) return
     const key = `bookstore.rateAsked.${store.id}.${today}`
     if (sessionStorage.getItem(key)) return
     sessionStorage.setItem(key, '1')
     setRateOpen(true)
-  }, [store, isOwner, todayRate, today])
+  }, [store, isOwner, rateReady, todayRate, today])
 
   const nav = store ? STORE_NAV : []
 
@@ -54,7 +54,7 @@ export function Layout() {
         </a>
       </nav>
       <main className="main">
-        {store && !todayRate && (
+        {store && rateReady && !todayRate && (
           <div className="page" style={{ paddingBottom: 0 }}>
             <div className="banner warn">
               <span>
