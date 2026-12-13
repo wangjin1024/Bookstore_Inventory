@@ -5,6 +5,7 @@ export function errorMessage(err: unknown): string {
   const msg = e.message ?? String(err)
   if (/Invalid login credentials/i.test(msg)) return '账号或密码错误'
   if (/Email not confirmed/i.test(msg)) return '账号尚未验证：请在 Supabase 的 Authentication → Users 中确认该用户'
+  if (/Invalid path specified in request URL/i.test(msg)) return 'Supabase 地址不正确：VITE_SUPABASE_URL 只填 https://xxxx.supabase.co，不要带 /rest/v1 等路径，改后重新部署'
   if (/Invalid API key|No API key/i.test(msg)) return 'Supabase 密钥不正确：请检查部署环境变量 VITE_SUPABASE_ANON_KEY 后重新部署'
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return '网络连接失败，请检查网络后重试'
   if (/row-level security|permission denied/i.test(msg)) return '没有权限执行此操作'
