@@ -7,7 +7,7 @@ import { useStore } from '../lib/session'
 import { MEMBER_STATE_LABEL, memberStateBadge } from '../lib/lookup'
 import { PAYMENT_TYPE_LABEL, METHOD_LABEL, formatDate, formatDateTime, money } from '../lib/format'
 import type { LoanOverview, MemberOverview, Payment } from '../lib/types'
-import { PageHeader, Loading, useToast } from '../components/ui'
+import { PageHeader, Loading, Modal, useToast } from '../components/ui'
 import { MembershipDialog } from '../components/MembershipDialog'
 import { Icon } from '../components/Icon'
 
@@ -118,10 +118,50 @@ export function MemberDetailPage() {
   )
 }
 
-/** 电子会员卡：卡号、有效期、条码、二维码；可存图或打印 */
+/** 画出会员卡图片（PNG） */
+async function renderCardPng(member: MemberOverview, storeName: string): Promise<Blob> {
+  // 等网页字体加载完，避免图片里的中文用了替代字体
+  await document.fonts?.ready
+  const W = 900, H = 560
+  const c = document.createElement('canvas')
+  c.width = W; c.height = H
+  const g = c.getContext('2d')!
+  g.fillStyle = '#2e5a47'
+  g.beginPath(); g.roundRect(0, 0, W, H, 36); g.fill()
+  g.fillStyle = '#fffcf6'
+  g.font = '700 34px "Noto Serif SC", serif'
+  g.fillText(storeName, 48, 78)
+  g.font = '400 24px "Noto Sans SC", sans-serif'
+  g.fillText('会员卡', 48, 118)
+  g.font = '700 64px "Noto Serif SC", serif'
+  g.fillText(member.card_no, 48, 220)
+  g.font = '400 28px "Noto Sans SC", sans-serif'
+  g.fillText(`${member.name}  ·  有效期至 ${member.expires_at ?? '未开通'}`, 48, 272)
+  // 条码
+  const bc = document.createElement('canvas')
+  JsBarcode(bc, member.card_no, { format: 'CODE128', displayValue: false, margin: 10, height: 110, width: 3, background: '#fffcf6' })
+  g.fillStyle = '#fffcf6'
+  g.beginPath(); g.roundRect(40, 318, 590, 190, 16); g.fill()
+  g.drawImage(bc, 50, 328, 570, 170)
+  // 二维码
+  const qc = document.createElement('canvas')
+  await QRCode.toCanvas(qc, member.card_no, { margin: 1, width: 190 })
+  g.beginPath(); g.roundRect(660, 318, 200, 190, 16); g.fill()
+  g.drawImage(qc, 665, 318, 190, 190)
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'))
+  if (!blob) throw new Error('生成图片失败')
+  return blob
+}
+
+/** 电子会员卡：卡号、有效期、条码、二维码；可分享（存到手机、发微信等）或打印 */
 function MemberCard({ member, storeName }: { member: MemberOverview; storeName: string }) {
   const svgRef = useRef<SVGSVGElement>(null)
+  const toast = useToast()
   const [qr, setQr] = useState('')
+  /** 预先生成好图片：分享必须在点击时立即调用，不能先等图片生成（Safari 会拒绝） */
+  const [file, setFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const fileName = `会员卡-${member.card_no}.png`
 
   useEffect(() => {
     if (svgRef.current) {
@@ -130,36 +170,45 @@ function MemberCard({ member, storeName }: { member: MemberOverview; storeName: 
     QRCode.toDataURL(member.card_no, { margin: 0, width: 200 }).then(setQr)
   }, [member.card_no])
 
-  const savePng = async () => {
-    const W = 900, H = 560
-    const c = document.createElement('canvas')
-    c.width = W; c.height = H
-    const g = c.getContext('2d')!
-    g.fillStyle = '#2e5a47'
-    g.beginPath(); g.roundRect(0, 0, W, H, 36); g.fill()
-    g.fillStyle = '#fffcf6'
-    g.font = '700 34px "Noto Serif SC", serif'
-    g.fillText(storeName, 48, 78)
-    g.font = '400 24px "Noto Sans SC", sans-serif'
-    g.fillText('会员卡', 48, 118)
-    g.font = '700 64px "Noto Serif SC", serif'
-    g.fillText(member.card_no, 48, 220)
-    g.font = '400 28px "Noto Sans SC", sans-serif'
-    g.fillText(`${member.name}  ·  有效期至 ${member.expires_at ?? '未开通'}`, 48, 272)
-    // 条码
-    const bc = document.createElement('canvas')
-    JsBarcode(bc, member.card_no, { format: 'CODE128', displayValue: false, margin: 10, height: 110, width: 3, background: '#fffcf6' })
-    g.fillStyle = '#fffcf6'
-    g.beginPath(); g.roundRect(40, 318, 590, 190, 16); g.fill()
-    g.drawImage(bc, 50, 328, 570, 170)
-    // 二维码
-    const qc = document.createElement('canvas')
-    await QRCode.toCanvas(qc, member.card_no, { margin: 1, width: 190 })
-    g.beginPath(); g.roundRect(660, 318, 200, 190, 16); g.fill()
-    g.drawImage(qc, 665, 318, 190, 190)
+  useEffect(() => {
+    let alive = true
+    setFile(null)
+    renderCardPng(member, storeName)
+      .then((blob) => { if (alive) setFile(new File([blob], fileName, { type: 'image/png' })) })
+      .catch((e) => { if (alive) toast.error(e) })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [member.card_no, member.name, member.expires_at, storeName])
+
+  /** 用 data: 地址显示图片：微信内置浏览器长按 blob: 图片无法保存 */
+  const showPreview = (f: File) => {
+    const reader = new FileReader()
+    reader.onload = () => setPreview(String(reader.result))
+    reader.readAsDataURL(f)
+  }
+
+  const canShareFile = (f: File) => typeof navigator.canShare === 'function' && navigator.canShare({ files: [f] })
+
+  /** 手机上打开系统分享（可存到相册、发微信等）；不支持时显示图片，长按保存或下载 */
+  const share = async () => {
+    if (!file) return
+    if (canShareFile(file)) {
+      try {
+        await navigator.share({ files: [file], title: `${storeName}会员卡`, text: `${member.name}的会员卡 ${member.card_no}` })
+        return
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return // 用户取消
+        // 其他错误：改为显示图片
+      }
+    }
+    showPreview(file)
+  }
+
+  const download = () => {
+    if (!preview) return
     const a = document.createElement('a')
-    a.href = c.toDataURL('image/png')
-    a.download = `会员卡-${member.card_no}.png`
+    a.href = preview
+    a.download = fileName
     a.click()
   }
 
@@ -178,10 +227,17 @@ function MemberCard({ member, storeName }: { member: MemberOverview; storeName: 
         </div>
       </div>
       <div className="grid2 no-print">
-        <button type="button" className="btn outline" onClick={savePng}><Icon name="download" />保存图片</button>
+        <button type="button" className="btn outline" disabled={!file} onClick={share}><Icon name="share" />{file ? '分享' : '生成中…'}</button>
         <button type="button" className="btn outline" onClick={() => window.print()}><Icon name="print" />打印</button>
       </div>
-      <div className="xs muted no-print">把图片发给会员保存在手机里，借书时出示即可扫码。</div>
+      <div className="xs muted no-print">点「分享」可以存到手机相册，或直接发微信给会员；借书时出示即可扫码。</div>
+      {preview && (
+        <Modal title="会员卡图片" onClose={() => setPreview(null)}>
+          <img src={preview} alt={`会员卡 ${member.card_no}`} style={{ width: '100%', borderRadius: 12 }} />
+          <div className="small muted center">手机上长按图片，可以保存到相册或发送给朋友</div>
+          <button type="button" className="btn outline block" onClick={download}><Icon name="download" />下载图片</button>
+        </Modal>
+      )}
     </div>
   )
 }

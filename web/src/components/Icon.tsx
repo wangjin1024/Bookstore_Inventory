@@ -18,6 +18,7 @@ const PATHS: Record<string, string> = {
   return: 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
   print: 'M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7z',
   download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  share: 'M4 13v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 3v12M7 8l5-5 5 5',
   logo: 'M2 5c3-1 6-1 10 1v14c-4-2-7-2-10-1zM22 5c-3-1-6-1-10 1v14c4-2 7-2 10-1z',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 1 0 0-14M21 21l-5-5',
   edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
