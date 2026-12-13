@@ -4,7 +4,7 @@
 //
 // 请求：POST { "isbn": "9787506365437" }，需带登录后的 Authorization（防止被当成公开代理）
 // 返回：{ "found": true, "title": "...", "author": "...", "publisher": "...", "source": "nlc" }
-//       或 { "found": false }
+//       或 { "found": false, "reason": "没找到的原因" }
 //
 // 说明：国图没有公开 API，这里解析的是网页查询结果，网页改版时可能失效；失效时前端会自动
 // 改用 Google Books / Open Library。请控制调用频率，只在录入新书时按需查询。
@@ -90,13 +90,36 @@ export function parseNlcRecord(html: string): NlcBook | null {
   return { title, author, publisher: publisher || null }
 }
 
-async function fetchText(url: string, signal: AbortSignal): Promise<string> {
-  const r = await fetch(url, { headers: NLC_HEADERS, signal, redirect: 'follow' })
-  if (!r.ok) throw new Error(`NLC HTTP ${r.status}`)
-  return new TextDecoder('utf-8').decode(await r.arrayBuffer())
+/** 按响应头或 <meta charset> 选择编码（国图页面一般是 UTF-8，个别为 GBK） */
+export function decodeHtml(bytes: Uint8Array, contentType: string | null): string {
+  const pick = (v: string | undefined | null) => v?.trim().toLowerCase().replace(/^gb2312$/, 'gbk')
+  let charset = pick(contentType?.match(/charset=([\w-]+)/i)?.[1])
+  if (!charset) {
+    const head = new TextDecoder('latin1').decode(bytes.slice(0, 2048))
+    charset = pick(head.match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1])
+  }
+  try { return new TextDecoder(charset || 'utf-8').decode(bytes) } catch { return new TextDecoder('utf-8').decode(bytes) }
 }
 
-export async function lookupNlc(isbn13: string): Promise<NlcBook | null> {
+async function fetchText(url: string, signal: AbortSignal): Promise<string> {
+  const r = await fetch(url, { headers: NLC_HEADERS, signal, redirect: 'follow' })
+  if (!r.ok) throw new Error(`国图网站返回 HTTP ${r.status}`)
+  return decodeHtml(new Uint8Array(await r.arrayBuffer()), r.headers.get('content-type'))
+}
+
+/** 检索到多条记录时页面是结果列表：取第一条记录的详情链接 */
+export function firstRecordLink(html: string): string | null {
+  const m = html.match(/(?:https?:\/\/opac\.nlc\.cn(?::80)?)?\/F\/[^\s"'<>?]+\?func=full-set-set[^"'<>\s]*set_entry=0*1\b[^"'<>\s]*/i)
+  if (!m) return null
+  const link = m[0].replace(/&amp;/g, '&')
+  return link.startsWith('http') ? link : `http://opac.nlc.cn${link}`
+}
+
+const pageTitle = (html: string) => cellText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').slice(0, 60)
+
+export type NlcLookup = { book: NlcBook } | { book: null; reason: string }
+
+export async function lookupNlc(isbn13: string): Promise<NlcLookup> {
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), 12000)
   try {
@@ -107,7 +130,21 @@ export async function lookupNlc(isbn13: string): Promise<NlcBook | null> {
       base = home.match(/http:\/\/opac\.nlc\.cn(?::80)?\/F\/[^\s?"'<>]+/)?.[0] ?? NLC_BASE
     } catch { /* 用基础地址 */ }
     const url = `${base}?func=find-b&find_code=ISB&request=${isbn13}&local_base=NLC01`
-    return parseNlcRecord(await fetchText(url, ctl.signal))
+    let html = await fetchText(url, ctl.signal)
+    let book = parseNlcRecord(html)
+    if (!book) {
+      const link = firstRecordLink(html)
+      if (link) {
+        html = await fetchText(link, ctl.signal)
+        book = parseNlcRecord(html)
+      }
+    }
+    if (book) return { book }
+    if (/没有找到|无记录|no\s+(entries|records)\s+found|未检索到/i.test(html)) return { book: null, reason: '国图没有收录这个 ISBN' }
+    return { book: null, reason: `页面里没有书目信息（页面标题：${pageTitle(html) || '无'}，长度 ${html.length}）` }
+  } catch (e) {
+    if (ctl.signal.aborted) return { book: null, reason: '国图网站 12 秒内没有响应' }
+    return { book: null, reason: `访问国图网站失败：${e instanceof Error ? e.message : String(e)}` }
   } finally {
     clearTimeout(timer)
   }
@@ -119,17 +156,18 @@ async function handler(req: Request): Promise<Response> {
   try {
     // 只允许已登录用户调用
     const url = Deno.env.get('SUPABASE_URL')!
-    const anon = Deno.env.get('SUPABASE_ANON_KEY')!
+    // 任一有效的项目密钥都可以作为 apikey 去校验用户令牌
+    const anon = Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     const auth = req.headers.get('Authorization') ?? ''
     const me = await fetch(`${url}/auth/v1/user`, { headers: { Authorization: auth, apikey: anon } })
-    if (!me.ok) return json({ error: '请先登录' }, 401)
+    if (!me.ok) return json({ error: `登录校验失败（${me.status}），请重新登录后再试` }, 401)
 
     const body = await req.json().catch(() => ({}))
     const isbn = String(body.isbn ?? '').replace(/[^0-9]/g, '')
     if (!/^97[89]\d{10}$/.test(isbn)) return json({ error: 'ISBN 格式不正确' }, 400)
 
-    const book = await lookupNlc(isbn)
-    return json(book ? { found: true, ...book, source: 'nlc' } : { found: false })
+    const r = await lookupNlc(isbn)
+    return json(r.book ? { found: true, ...r.book, source: 'nlc' } : { found: false, reason: r.reason })
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : String(e) }, 502)
   }
