@@ -1,5 +1,5 @@
 -- 本地冒烟测试：在 stub_supabase.sql + 全部迁移之后执行。
--- 覆盖：多店隔离、角色权限、计价、扫码卖书、小费、作废、开卡续期、借书、还书、押金、逾期拦截、存储路径。
+-- 覆盖：自助开店与平台审核、平台停用书店、平台管理员无权访问书店数据、多店隔离、角色权限、计价、扫码卖书、小费、作废、开卡续期、借书、还书、押金、逾期拦截、存储路径。
 \set ON_ERROR_STOP on
 \set QUIET on
 \o /dev/null
@@ -40,36 +40,35 @@ grant execute on all functions in schema test to anon, authenticated;
 
 -- 固定 ID
 --   a1 平台管理员  a2 A 店店长  a3 A 店店员  a4 B 店店长  a5 同项目其他应用的用户
+--   a6 新申请开店（通过）  a7 新申请开店（驳回后重新提交）
 --   store A = 1111...  store B = 2222...
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'super@test'),
   ('00000000-0000-0000-0000-0000000000a2', 'owner-a@test'),
   ('00000000-0000-0000-0000-0000000000a3', 'staff-a@test'),
   ('00000000-0000-0000-0000-0000000000a4', 'owner-b@test'),
-  ('00000000-0000-0000-0000-0000000000a5', 'other-app@test');
+  ('00000000-0000-0000-0000-0000000000a5', 'other-app@test'),
+  ('00000000-0000-0000-0000-0000000000a6', 'new-a@test'),
+  ('00000000-0000-0000-0000-0000000000a7', 'new-b@test');
 
 -- 初始化平台管理员（在 Supabase SQL 编辑器中执行一次）
 insert into bookstore.staff (id, name, role, must_change_password)
 values ('00000000-0000-0000-0000-0000000000a1', '平台管理员', 'super_admin', false);
 
-\echo '== 平台管理员：创建书店与管理员'
-select test.login('00000000-0000-0000-0000-0000000000a1');
-set role authenticated;
-insert into bookstore.stores (id, name) values
-  ('11111111-1111-1111-1111-111111111111', '小树书店'),
-  ('22222222-2222-2222-2222-222222222222', '南洋书房');
+\echo '== 初始化：两家已审核通过的书店（相当于升级前已有的书店）'
+insert into bookstore.stores (id, name, approval_status) values
+  ('11111111-1111-1111-1111-111111111111', '小树书店', 'approved'),
+  ('22222222-2222-2222-2222-222222222222', '南洋书房', 'approved');
 insert into bookstore.staff (id, store_id, name, role) values
   ('00000000-0000-0000-0000-0000000000a2', '11111111-1111-1111-1111-111111111111', '林店长', 'owner'),
   ('00000000-0000-0000-0000-0000000000a3', '11111111-1111-1111-1111-111111111111', '阿明', 'staff'),
   ('00000000-0000-0000-0000-0000000000a4', '22222222-2222-2222-2222-222222222222', '郑老师', 'owner');
-select test.eq((select count(*) from bookstore.stores), 2::bigint, '平台管理员能看到所有书店');
-reset role;
 
 \echo '== 隔离：其他应用的用户、anon'
 select test.login('00000000-0000-0000-0000-0000000000a5');
 set role authenticated;
 select test.eq((select count(*) from bookstore.stores), 0::bigint, '共用 auth 的其他应用用户看不到书店数据');
-select test.expect_error($$insert into bookstore.stores (name) values ('x')$$, '%row-level security%');
+select test.expect_error($$insert into bookstore.stores (name) values ('x')$$, '%permission denied%');
 reset role;
 set role anon;
 select test.expect_error('select * from bookstore.books', '%permission denied%');
@@ -80,7 +79,9 @@ select test.login('00000000-0000-0000-0000-0000000000a2');
 set role authenticated;
 update bookstore.stores set member_discount_rate = 0.9, default_deposit = 5
  where id = '11111111-1111-1111-1111-111111111111';
-select test.expect_error($$update bookstore.stores set status = 'disabled' where id = '11111111-1111-1111-1111-111111111111'$$, '%平台管理员%');
+select test.expect_error($$update bookstore.stores set status = 'disabled' where id = '11111111-1111-1111-1111-111111111111'$$, '%permission denied%');
+select test.expect_error($$update bookstore.stores set approval_status = 'pending' where id = '11111111-1111-1111-1111-111111111111'$$, '%permission denied%');
+select test.expect_error($$update bookstore.staff set role = 'super_admin' where id = '00000000-0000-0000-0000-0000000000a2'$$, '%permission denied%');
 select test.eq((select count(*) from bookstore.stores), 1::bigint, '店长只能看到自己的书店');
 select bookstore.set_today_rate('11111111-1111-1111-1111-111111111111', 5.30);
 insert into bookstore.membership_plans (id, store_id, name, duration_months, fee_sgd) values
@@ -245,14 +246,128 @@ select test.expect_error($$select bookstore.receive_stock('b0000000-0000-0000-00
 select test.eq(bookstore.current_rate('11111111-1111-1111-1111-111111111111'), null::numeric, 'B 店读不到 A 店汇率');
 reset role;
 
-\echo '== 停用书店后，该店管理员失去访问'
+\echo '== 自助开店：注册后提交申请'
+select test.login('00000000-0000-0000-0000-0000000000a6');
+set role authenticated;
+select test.expect_error($$select bookstore.apply_for_store('  ', '小周')$$, '%书店名称%');
+select test.expect_error($$select bookstore.apply_for_store('周末书屋', '')$$, '%姓名%');
+create temp table app6 as
+select bookstore.apply_for_store('周末书屋', '小周', '牛车水 1 号', '+65 8888 0001', '想开一家二手书店') as id;
+select test.eq((select approval_status::text from bookstore.my_store_application()), 'pending', '申请后为待审核');
+select test.eq((select is_applicant from bookstore.my_store_application()), true, '申请人能看到自己的申请');
+select test.eq((select role::text from bookstore.staff where id = '00000000-0000-0000-0000-0000000000a6'), 'owner', '申请人成为该店店长');
+select test.eq((select must_change_password from bookstore.staff where id = '00000000-0000-0000-0000-0000000000a6'), false, '自己设的密码，不用强制修改');
+select test.eq((select count(*) from bookstore.stores), 0::bigint, '待审核的书店还不能使用');
+select test.eq(bookstore.my_store_id(), null::uuid, '待审核时没有可访问的书店');
+select test.expect_error(format($$insert into bookstore.books (store_id, isbn13, title, price_sgd) values (%L, '9787506365437', 'x', 1)$$, (select id from app6)), '%row-level security%');
+select test.expect_error(format('select bookstore.set_today_rate(%L, 5)', (select id from app6)), '%无权访问%');
+select test.expect_error($$select bookstore.apply_for_store('另一家', '小周')$$, '%正在审核中%');
+select test.expect_error($$select bookstore.list_store_applications()$$, '%只有平台管理员%');
+select test.expect_error(format('select bookstore.review_store_application(%L, true)', (select id from app6)), '%只有平台管理员%');
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000a7');
+set role authenticated;
+create temp table app7 as select bookstore.apply_for_store('海边书店', '阿海') as id;
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+select test.expect_error($$select bookstore.apply_for_store('小树二店', '林店长')$$, '%已经开通%');
+select test.expect_error($$select bookstore.review_store_application('11111111-1111-1111-1111-111111111111', true)$$, '%只有平台管理员%');
+reset role;
+
+\echo '== 平台管理员：只能审核开店申请，不能访问任何书店数据'
 select test.login('00000000-0000-0000-0000-0000000000a1');
 set role authenticated;
-update bookstore.stores set status = 'disabled' where id = '22222222-2222-2222-2222-222222222222';
+select test.expect_error($$select bookstore.apply_for_store('平台自营书店', '管理员')$$, '%平台管理员账号不能开店%');
+select test.eq((select count(*) from bookstore.list_store_applications('pending')), 2::bigint, '待审核申请 2 个');
+select test.eq((select count(*) from bookstore.list_store_applications()), 4::bigint, '全部申请（含已通过的书店）');
+select test.eq((select applicant_email from bookstore.list_store_applications('pending') where store_id = (select id from app6)), 'new-a@test', '能看到申请人邮箱');
+select test.eq((select applicant_name from bookstore.list_store_applications('pending') where store_id = (select id from app6)), '小周', '能看到申请人姓名');
+select test.eq((select count(*) from bookstore.stores), 0::bigint, '平台管理员看不到书店资料与设置');
+select test.eq((select count(*) from bookstore.books) + (select count(*) from bookstore.members)
+             + (select count(*) from bookstore.payments) + (select count(*) from bookstore.sales)
+             + (select count(*) from bookstore.loans) + (select count(*) from bookstore.stock_movements)
+             + (select count(*) from bookstore.exchange_rates) + (select count(*) from bookstore.membership_plans)
+             + (select count(*) from bookstore.payment_proofs) + (select count(*) from bookstore.memberships),
+             0::bigint, '平台管理员看不到书籍、会员、收款、销售、借阅等任何经营数据');
+select test.eq((select count(*) from bookstore.book_prices) + (select count(*) from bookstore.member_overview)
+             + (select count(*) from bookstore.loan_overview) + (select count(*) from bookstore.daily_payment_summary),
+             0::bigint, '平台管理员通过视图也看不到');
+select test.eq((select count(*) from bookstore.staff), 1::bigint, '平台管理员只能看到自己的账号');
+select test.eq((select count(*) from storage.objects), 0::bigint, '平台管理员看不到凭据文件');
+select test.eq(bookstore.current_rate('11111111-1111-1111-1111-111111111111'), null::numeric, '平台管理员读不到书店汇率');
+select test.expect_error($$select bookstore.receive_stock('b0000000-0000-0000-0000-000000000001', 1)$$, '%无权访问%');
+select test.expect_error($$select bookstore.set_today_rate('11111111-1111-1111-1111-111111111111', 5)$$, '%无权访问%');
+select test.expect_error($$insert into bookstore.stores (name) values ('x')$$, '%permission denied%');
+select test.expect_error($$update bookstore.stores set status = 'disabled' where id = '22222222-2222-2222-2222-222222222222'$$, '%permission denied%');
+select test.expect_error($$insert into bookstore.staff (id, store_id, name, role) values ('00000000-0000-0000-0000-0000000000a5', '11111111-1111-1111-1111-111111111111', 'x', 'staff')$$, '%row-level security%');
+select test.expect_error($$insert into storage.objects (bucket_id, name) values ('bookstore-receipts', '11111111-1111-1111-1111-111111111111/x.jpg')$$, '%row-level security%');
+select test.expect_error(format('select bookstore.review_store_application(%L, false)', (select id from app7)), '%驳回时请填写原因%');
+select bookstore.review_store_application((select id from app6), true);
+select bookstore.review_store_application((select id from app7), false, '资料不完整，请补充地址');
+select test.expect_error(format('select bookstore.review_store_application(%L, false, %L)', (select id from app6), 'x'), '%已经审核过%');
+select test.eq((select count(*) from bookstore.list_store_applications('pending')), 0::bigint, '审核后没有待审核申请');
+select test.eq((select count(*) from bookstore.stores), 0::bigint, '审核通过后平台管理员仍然看不到书店资料');
 reset role;
+
+\echo '== 审核通过：申请人开始使用书店'
+select test.login('00000000-0000-0000-0000-0000000000a6');
+set role authenticated;
+select test.eq((select count(*) from bookstore.stores), 1::bigint, '审核通过后店长能看到自己的书店');
+select test.eq(bookstore.is_store_owner((select id from app6)), true, '申请人是该店店长');
+insert into bookstore.books (store_id, isbn13, title, price_sgd)
+select id, '9787506365437', '活着', 20 from app6;
+select test.eq((select count(*) from bookstore.books), 1::bigint, '新书店只能看到自己的书');
+update bookstore.stores set name = '周末书屋·牛车水' where id = (select id from app6);
+select test.expect_error($$select bookstore.apply_for_store('第二家', '小周')$$, '%已经开通%');
+reset role;
+
+\echo '== 被驳回：看到原因，修改后重新提交'
+select test.login('00000000-0000-0000-0000-0000000000a7');
+set role authenticated;
+select test.eq((select approval_status::text from bookstore.my_store_application()), 'rejected', '申请被驳回');
+select test.eq((select review_note from bookstore.my_store_application()), '资料不完整，请补充地址', '申请人能看到驳回原因');
+select test.eq((select count(*) from bookstore.stores), 0::bigint, '被驳回的书店不能使用');
+select test.eq(bookstore.apply_for_store('海边书店', '阿海', '东海岸路 2 号'), (select id from app7), '重新提交沿用原申请');
+select test.eq((select approval_status::text from bookstore.my_store_application()), 'pending', '重新提交后回到待审核');
+select test.eq((select review_note from bookstore.my_store_application()), null::text, '重新提交后清空驳回原因');
+reset role;
+
+\echo '== 平台管理员停用 / 启用书店'
+select test.login('00000000-0000-0000-0000-0000000000a4');
+set role authenticated;
+select test.expect_error($$select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', false, '自己停用')$$, '%只有平台管理员%');
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select test.expect_error($$select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', false)$$, '%停用时请填写原因%');
+select test.expect_error(format('select bookstore.set_store_status(%L, false, %L)', (select id from app7), 'x'), '%已审核通过%');
+select test.expect_error($$select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', true)$$, '%已经是启用状态%');
+select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', false, '多次投诉，暂停使用');
+select test.eq((select store_status::text from bookstore.list_store_applications() where store_id = '22222222-2222-2222-2222-222222222222'), 'disabled', '列表显示已停用');
+select test.eq((select disabled_reason from bookstore.list_store_applications() where store_id = '22222222-2222-2222-2222-222222222222'), '多次投诉，暂停使用', '列表显示停用原因');
+select test.expect_error($$select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', false, '再停')$$, '%已经停用%');
+select test.eq((select count(*) from bookstore.stores), 0::bigint, '停用权限不带来任何书店数据访问');
+reset role;
+
+\echo '== 停用书店后，该店管理员失去访问并看到原因'
 select test.login('00000000-0000-0000-0000-0000000000a4');
 set role authenticated;
 select test.eq((select count(*) from bookstore.stores), 0::bigint, '停用书店的店长看不到任何数据');
+select test.eq((select store_status::text from bookstore.my_store_application()), 'disabled', '店长看到书店已停用');
+select test.eq((select disabled_reason from bookstore.my_store_application()), '多次投诉，暂停使用', '店长看到停用原因');
+select test.expect_error($$update bookstore.stores set disabled_reason = null where id = '22222222-2222-2222-2222-222222222222'$$, '%permission denied%');
+reset role;
+
+\echo '== 重新启用后恢复访问'
+select test.login('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select bookstore.set_store_status('22222222-2222-2222-2222-222222222222', true);
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000a4');
+set role authenticated;
+select test.eq((select count(*) from bookstore.stores), 1::bigint, '重新启用后店长恢复访问');
+select test.eq((select disabled_reason from bookstore.stores), null::text, '启用后清空停用原因');
 reset role;
 
 \echo 'ALL TESTS PASSED'

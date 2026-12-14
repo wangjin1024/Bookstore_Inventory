@@ -9,8 +9,12 @@ const hints = new Map<DecodeHintType, unknown>([
   ]],
 ])
 
+/** 同一个码离开镜头超过这么久，再出现才算重新扫描 */
+const REPEAT_GAP_MS = 1500
+
 /**
- * 摄像头扫码。continuous=true 时持续识别（收银连续扫书），同一个码 2 秒内只触发一次。
+ * 摄像头扫码。continuous=true 时持续识别（收银、借还连续扫书）：
+ * 一个码只触发一次，一直停在镜头前不会重复触发；移开 1.5 秒后再对准才算再扫一次。
  */
 export function CameraScanner({ onCode, continuous = false, hint = '对准书背条码或会员卡' }: {
   onCode: (code: string) => void
@@ -21,11 +25,13 @@ export function CameraScanner({ onCode, continuous = false, hint = '对准书背
   const onCodeRef = useRef(onCode)
   onCodeRef.current = onCode
   const [error, setError] = useState<string | null>(null)
+  const [recognized, setRecognized] = useState<string | null>(null)
 
   useEffect(() => {
     let controls: IScannerControls | null = null
     let stopped = false
-    let last = { code: '', at: 0 }
+    let last = { code: '', seenAt: 0 }
+    let flashTimer: ReturnType<typeof setTimeout> | undefined
     const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150 })
     reader
       .decodeFromConstraints(
@@ -35,9 +41,16 @@ export function CameraScanner({ onCode, continuous = false, hint = '对准书背
           if (!result || stopped) return
           const code = result.getText().trim()
           const now = Date.now()
-          if (code === last.code && now - last.at < 2000) return
-          last = { code, at: now }
+          // 还在镜头里的同一个码：只刷新“最后看到”的时间，不重复触发
+          if (code === last.code && now - last.seenAt < REPEAT_GAP_MS) {
+            last.seenAt = now
+            return
+          }
+          last = { code, seenAt: now }
           if (navigator.vibrate) navigator.vibrate(60)
+          setRecognized(code)
+          clearTimeout(flashTimer)
+          flashTimer = setTimeout(() => setRecognized(null), 1500)
           onCodeRef.current(code)
           if (!continuous) {
             stopped = true
@@ -60,6 +73,7 @@ export function CameraScanner({ onCode, continuous = false, hint = '对准书背
       })
     return () => {
       stopped = true
+      clearTimeout(flashTimer)
       controls?.stop()
     }
   }, [continuous])
@@ -68,7 +82,7 @@ export function CameraScanner({ onCode, continuous = false, hint = '对准书背
     <div className="camera">
       <video ref={videoRef} muted playsInline />
       <div className="frame" />
-      <div className="cam-hint">{error ?? hint}</div>
+      <div className="cam-hint">{error ?? (recognized ? `已识别 ${recognized}，可以移开` : hint)}</div>
     </div>
   )
 }

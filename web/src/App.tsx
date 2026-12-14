@@ -4,7 +4,9 @@ import { useSession } from './lib/session'
 import { isConfigured } from './lib/supabase'
 import { Layout } from './components/Layout'
 import { Loading } from './components/ui'
-import { LoginPage, ChangePasswordPage, NoAccessPage, NotConfiguredPage } from './pages/Auth'
+import {
+  LoginPage, RegisterPage, ApplyStorePage, StoreStatusPage, ChangePasswordPage, NoAccessPage, NotConfiguredPage,
+} from './pages/Auth'
 import { HomePage } from './pages/Home'
 import { CashierPage } from './pages/Cashier'
 import { LoansPage } from './pages/Loans'
@@ -17,25 +19,30 @@ import { RecordsPage } from './pages/Records'
 import { SettingsPage } from './pages/Settings'
 import { PlatformPage } from './pages/Platform'
 
-/** 已登录 + 已开通 + 已改初始密码 */
+/**
+ * 已登录 + 已开通 + 已改初始密码。
+ * 还没有书店 → 申请开店；书店待审核 / 被驳回 / 已停用 → 显示状态。
+ */
 function RequireStaff({ children }: { children: ReactNode }) {
-  const { loading, session, staff } = useSession()
+  const { loading, session, staff, staffError, store, storeLoading, isSuperAdmin } = useSession()
   const location = useLocation()
   if (loading) return <Loading />
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />
-  if (!staff || staff.status !== 'active') return <NoAccessPage />
+  if (staffError) return <NoAccessPage />
+  if (!staff) return <ApplyStorePage />
+  if (staff.status !== 'active') return <NoAccessPage />
   if (staff.must_change_password) return <Navigate to="/change-password" replace />
+  if (!isSuperAdmin) {
+    if (storeLoading) return <Loading />
+    if (!store) return <StoreStatusPage />
+  }
   return <>{children}</>
 }
 
-/** 需要已选定书店（平台管理员未选书店时去书店列表） */
+/** 书店页面；平台管理员不能进入任何书店，转到开店审核 */
 function RequireStore({ children }: { children: ReactNode }) {
-  const { store, isSuperAdmin, staff, storeLoading } = useSession()
-  if (storeLoading) return <Loading />
-  if (!store) {
-    if (isSuperAdmin) return <Navigate to="/platform" replace />
-    return staff?.store_id ? <Loading /> : <NoAccessPage />
-  }
+  const { store, isSuperAdmin } = useSession()
+  if (!store) return isSuperAdmin ? <Navigate to="/platform" replace /> : <Loading />
   return <>{children}</>
 }
 
@@ -49,6 +56,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
       <Route path="/change-password" element={<ChangePasswordPage />} />
       <Route element={<RequireStaff><Layout /></RequireStaff>}>
         <Route path="/platform" element={<RequireSuperAdmin><PlatformPage /></RequireSuperAdmin>} />

@@ -257,7 +257,7 @@ function PlanDialog({ plan, onClose, onDone }: { plan: MembershipPlan | null; on
 // ---------------- 人员 ----------------
 function StaffSection() {
   const store = useStore()
-  const { isOwner, isSuperAdmin, staff: me } = useSession()
+  const { isOwner, staff: me } = useSession()
   const toast = useToast()
   const [list, setList] = useState<Staff[]>([])
   const [adding, setAdding] = useState(false)
@@ -269,8 +269,8 @@ function StaffSection() {
   }, [store.id])
   useEffect(() => { load() }, [load])
 
-  /** 店长只能管理店员；平台管理员可以管理所有人 */
-  const canManage = (s: Staff) => s.id !== me?.id && (isSuperAdmin || (isOwner && s.role === 'staff'))
+  /** 店长管理本店店员 */
+  const canManage = (s: Staff) => s.id !== me?.id && isOwner && s.role === 'staff'
 
   const toggle = async (s: Staff) => {
     const next = s.status === 'active' ? 'disabled' : 'active'
@@ -292,7 +292,7 @@ function StaffSection() {
     <section className="card stack">
       <div className="spread">
         <div className="card-title" style={{ margin: 0 }}>人员与账号</div>
-        <button type="button" className="btn outline sm" onClick={() => setAdding(true)}><Icon name="plus" size={16} />添加{isSuperAdmin ? '人员' : '店员'}</button>
+        <button type="button" className="btn outline sm" onClick={() => setAdding(true)}><Icon name="plus" size={16} />添加店员</button>
       </div>
       <div className="list">
         {list.map((s) => (
@@ -311,7 +311,7 @@ function StaffSection() {
           </div>
         ))}
       </div>
-      {adding && <AddStaffDialog storeId={store.id} allowOwner={isSuperAdmin} onClose={() => setAdding(false)} onDone={load} />}
+      {adding && <AddStaffDialog storeId={store.id} onClose={() => setAdding(false)} onDone={load} />}
       {cred && <CredentialsDialog title="密码已重置" email={cred.email} password={cred.password} onClose={() => setCred(null)} />}
     </section>
   )
