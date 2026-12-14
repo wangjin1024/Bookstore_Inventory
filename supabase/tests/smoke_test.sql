@@ -180,6 +180,7 @@ create temp table lend1 as
 select bookstore.lend_books('c0000000-0000-0000-0000-000000000001',
   array['b0000000-0000-0000-0000-000000000004', 'b0000000-0000-0000-0000-000000000001']::uuid[], 'cash') as r;
 select test.eq((select (r->>'deposit_total')::numeric from lend1), 10::numeric, '押金每本 S$5，共 S$10');
+select test.eq((select (r->>'due_date')::date from lend1), bookstore.store_today('11111111-1111-1111-1111-111111111111') + 14, '会员有效期充足：应还日期 = 今天 + 14 天');
 select test.eq((select on_loan_qty from bookstore.books where id = 'b0000000-0000-0000-0000-000000000004'), 1, '借出后在借数 +1');
 select test.eq((select available_qty from bookstore.book_prices where id = 'b0000000-0000-0000-0000-000000000004'), 1, '借出后可用数 −1');
 select test.expect_error($$select bookstore.lend_books('c0000000-0000-0000-0000-000000000001', array['b0000000-0000-0000-0000-000000000002','b0000000-0000-0000-0000-000000000003']::uuid[], 'cash')$$, '%超过借阅上限%');
@@ -210,6 +211,20 @@ select test.eq((select status::text from bookstore.loans where book_id = 'b00000
 \echo '== 每日汇总'
 select test.eq((select sum(amount_due) from bookstore.daily_payment_summary where type = 'sale' and currency = 'SGD'), 69.30, '当日新币书款（不含作废）');
 select test.eq((select sum(tip_amount) from bookstore.daily_payment_summary where currency = 'SGD'), 0.70, '当日新币小费');
+
+\echo '== 应还日期不晚于会员到期日'
+reset role;
+update bookstore.members set expires_at = bookstore.store_today(store_id) + 5
+ where id = 'c0000000-0000-0000-0000-000000000001';   -- 以 postgres 身份模拟会员 5 天后到期
+select test.login('00000000-0000-0000-0000-0000000000a3');
+set role authenticated;
+create temp table lend2 as
+select bookstore.lend_books('c0000000-0000-0000-0000-000000000001',
+  array['b0000000-0000-0000-0000-000000000002']::uuid[], 'cash') as r;
+select test.eq((select (r->>'due_date')::date from lend2), bookstore.store_today('11111111-1111-1111-1111-111111111111') + 5, '会员 5 天后到期：应还日期 = 会员到期日');
+select test.eq((select due_date from bookstore.loans where id = (select (r->'loan_ids'->>0)::uuid from lend2)),
+  bookstore.store_today('11111111-1111-1111-1111-111111111111') + 5, '借阅记录的应还日期同样封顶');
+reset role;
 
 \echo '== 存储路径隔离'
 reset role;

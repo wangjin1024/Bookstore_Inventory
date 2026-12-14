@@ -10,6 +10,7 @@
 | `migrations/20261213000200_bookstore_security.sql` | 身份辅助函数、数据保护触发器、GRANT、RLS 策略 |
 | `migrations/20261213000300_bookstore_functions.sql` | 计价视图与业务 RPC（卖书、作废、会费、借书、还书、入库、汇率） |
 | `migrations/20261213000400_bookstore_storage.sql` | 存储桶 `bookstore-receipts`、`bookstore-assets` 及其策略 |
+| `migrations/20261214000100_bookstore_loan_due_cap.sql` | 需求变更：应还日期不晚于会员到期日（替换 `lend_books`） |
 | `functions/bookstore-admin/` | Edge Function：创建店长 / 店员账号、重置密码 |
 | `tests/` | 本地测试：模拟 Supabase 环境 + 冒烟测试 |
 
@@ -17,7 +18,7 @@
 
 ### 1. 执行迁移
 
-在 Supabase 控制台的 **SQL Editor** 中，按文件名顺序逐个粘贴执行四个迁移文件。也可以用 psql 连接数据库执行：
+在 Supabase 控制台的 **SQL Editor** 中，按文件名顺序逐个粘贴执行全部迁移文件。也可以用 psql 连接数据库执行：
 
 ```bash
 for f in supabase/migrations/*.sql; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"; done

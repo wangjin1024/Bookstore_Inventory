@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { useStore } from '../lib/session'
+import { useSession, useStore } from '../lib/session'
 import { findMembers, lookupCode } from '../lib/lookup'
 import { normalizeIsbn } from '../lib/isbn'
 import { formatDate, money } from '../lib/format'
@@ -48,7 +48,12 @@ function LendPanel() {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<LendResult | null>(null)
 
+  const { today } = useSession()
   const currency = store.deposit_currency
+  // 应还日期 = 「今天 + 默认借期」与「会员到期日」中更早的一个（与数据库 lend_books 一致）
+  const normalDue = new Date(Date.parse(`${today}T00:00:00Z`) + store.default_loan_days * 86400000).toISOString().slice(0, 10)
+  const cappedByMember = Boolean(member?.expires_at && member.expires_at < normalDue)
+  const dueDate = cappedByMember ? member!.expires_at! : normalDue
   const deposit = Number(books.reduce((s, b) => s + Number(b.deposit_amount), 0).toFixed(2))
   const remaining = member ? member.loan_limit - member.active_loans : 0
 
@@ -153,7 +158,11 @@ function LendPanel() {
         <section className="card stack">
           <dl className="kv">
             <dt>借出</dt><dd>{books.length} 本</dd>
-            <dt>借期</dt><dd>{store.default_loan_days} 天</dd>
+            <dt>应还</dt>
+            <dd>
+              {dueDate}
+              <div className="xs muted">{cappedByMember ? `会员 ${dueDate} 到期，借期截至会员到期日` : `借期 ${store.default_loan_days} 天`}</div>
+            </dd>
             <dt>押金</dt><dd className="money">{money(deposit, currency)}</dd>
           </dl>
           {deposit > 0 && books.length > 0 && (
