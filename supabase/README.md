@@ -98,7 +98,7 @@ from auth.users where email = '你的邮箱';
 - 店长、店员只能访问本店数据。
 - 平台管理员只能通过 `list_store_applications` 查看开店申请资料（书店名、地址、电话、申请说明、申请人姓名和邮箱、启用状态），通过 `review_store_application` 审核，通过 `set_store_status` 停用 / 启用；对所有书店的表、视图、其他 RPC、存储文件都没有权限。
 - 书店的启用状态、审核状态、人员的角色和所属书店，客户端都不能直接修改。
-- 只有店长可以：录入汇率、改书店设置、维护会费方案、手动调整会员有效期、作废销售单、添加店员。
+- 只有店长可以：改书店设置、维护会费方案、手动调整会员有效期、作废销售单、添加店员。
 - 店员不能修改已有书籍的价格。
 - 库存数量、收款、销售、借阅记录不能由客户端直接写，只能通过下面的 RPC 修改，从而保证原子性、防止超卖超借。
 
@@ -140,7 +140,7 @@ const { data } = await supabase.storage.from('bookstore-receipts').createSignedU
 
 | 函数 | 用途 | 权限 |
 | --- | --- | --- |
-| `set_today_rate(p_store, p_sgd_to_cny)` | 录入今日汇率 | 店长 |
+| `set_today_rate(p_store, p_sgd_to_cny)` | 录入今日汇率 | 店长、店员 |
 | `receive_stock(p_book, p_qty, p_cost_price?, p_note?)` | 入库 | 本店管理员 |
 | `adjust_stock(p_book, p_change, p_reason)` | 盘点、损坏等调整（必须填写原因） | 本店管理员 |
 | `create_sale(...)` | 扫码卖书，服务端计价、扣库存、记收款与凭据 | 本店管理员 |
