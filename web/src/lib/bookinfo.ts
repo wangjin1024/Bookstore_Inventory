@@ -62,7 +62,9 @@ async function fromNlc(isbn13: string): Promise<BookInfo | null> {
 }
 
 async function fromGoogle(isbn13: string): Promise<BookInfo | null> {
-  const r = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn13}`)
+  const key = (import.meta.env.VITE_GOOGLE_BOOKS_API_KEY as string | undefined)?.trim()
+  const r = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn13}${key ? `&key=${encodeURIComponent(key)}` : ''}`)
+  if (r.status === 429) throw new Error(key ? '查询次数超限（HTTP 429），请稍后再试' : '免费查询次数超限（HTTP 429），可配置 Google Books API key')
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   const j = await r.json()
   const v = j.items?.[0]?.volumeInfo

@@ -119,32 +119,50 @@ const pageTitle = (html: string) => cellText(html.match(/<title[^>]*>([\s\S]*?)<
 
 export type NlcLookup = { book: NlcBook } | { book: null; reason: string }
 
+/** 整次查询最多等多久。国图对海外服务器（Supabase 的机房）常常很慢，所以给足时间 */
+const NLC_TIMEOUT_MS = 25000
+
 export async function lookupNlc(isbn13: string): Promise<NlcLookup> {
   const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), 12000)
+  const timer = setTimeout(() => ctl.abort(), NLC_TIMEOUT_MS)
+  const started = Date.now()
+  let step = '检索'
   try {
-    // 先打开首页拿到会话地址（与常用插件的做法一致）；拿不到就直接用基础地址
-    let base = NLC_BASE
-    try {
-      const home = await fetchText(NLC_BASE, ctl.signal)
-      base = home.match(/http:\/\/opac\.nlc\.cn(?::80)?\/F\/[^\s?"'<>]+/)?.[0] ?? NLC_BASE
-    } catch { /* 用基础地址 */ }
-    const url = `${base}?func=find-b&find_code=ISB&request=${isbn13}&local_base=NLC01`
-    let html = await fetchText(url, ctl.signal)
+    const search = (base: string) => `${base}?func=find-b&find_code=ISB&request=${isbn13}&local_base=NLC01`
+    // 先直接检索（少一次往返）；页面里没有书目时，再按常用插件的做法先开首页拿会话地址重查
+    let html = await fetchText(search(NLC_BASE), ctl.signal)
     let book = parseNlcRecord(html)
     if (!book) {
       const link = firstRecordLink(html)
       if (link) {
+        step = '打开记录详情'
         html = await fetchText(link, ctl.signal)
         book = parseNlcRecord(html)
+      }
+    }
+    if (!book && !/没有找到|无记录|no\s+(entries|records)\s+found|未检索到/i.test(html)) {
+      step = '打开首页取会话'
+      const home = await fetchText(NLC_BASE, ctl.signal)
+      const base = home.match(/http:\/\/opac\.nlc\.cn(?::80)?\/F\/[^\s?"'<>]+/)?.[0]
+      if (base) {
+        step = '带会话检索'
+        html = await fetchText(search(base), ctl.signal)
+        book = parseNlcRecord(html)
+        const link = book ? null : firstRecordLink(html)
+        if (link) {
+          step = '打开记录详情'
+          html = await fetchText(link, ctl.signal)
+          book = parseNlcRecord(html)
+        }
       }
     }
     if (book) return { book }
     if (/没有找到|无记录|no\s+(entries|records)\s+found|未检索到/i.test(html)) return { book: null, reason: '国图没有收录这个 ISBN' }
     return { book: null, reason: `页面里没有书目信息（页面标题：${pageTitle(html) || '无'}，长度 ${html.length}）` }
   } catch (e) {
-    if (ctl.signal.aborted) return { book: null, reason: '国图网站 12 秒内没有响应' }
-    return { book: null, reason: `访问国图网站失败：${e instanceof Error ? e.message : String(e)}` }
+    const secs = Math.round((Date.now() - started) / 1000)
+    if (ctl.signal.aborted) return { book: null, reason: `国图网站 ${NLC_TIMEOUT_MS / 1000} 秒内没有响应（卡在「${step}」）` }
+    return { book: null, reason: `访问国图网站失败（${step}，${secs} 秒）：${e instanceof Error ? e.message : String(e)}` }
   } finally {
     clearTimeout(timer)
   }
