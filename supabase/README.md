@@ -13,6 +13,7 @@
 | `migrations/20261213000500_bookstore_self_signup.sql` | 自助注册开店、平台审核；平台管理员不再能访问书店数据 |
 | `migrations/20261213000600_bookstore_platform_disable.sql` | 平台管理员停用 / 启用书店（须填原因） |
 | `migrations/20261214000100_bookstore_loan_due_cap.sql` | 需求变更：应还日期不晚于会员到期日（替换 `lend_books`） |
+| `migrations/20261220000100_bookstore_cny_list_price.sql` | 需求变更：人民币标价 × 内部新币转化率定价；人民币收款按当日汇率到分（D21） |
 | `functions/bookstore-admin/` | Edge Function：店长为本店创建店员账号、重置店员密码 |
 | `functions/bookstore-isbn/` | Edge Function：按 ISBN 从国家图书馆查书名、作者、出版社（免费，可选） |
 | `tests/` | 本地测试：模拟 Supabase 环境 + 冒烟测试 |

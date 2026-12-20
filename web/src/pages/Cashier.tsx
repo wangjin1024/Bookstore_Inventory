@@ -5,7 +5,7 @@ import { useSession, useStore } from '../lib/session'
 import { lookupCode } from '../lib/lookup'
 import { unitPrice } from '../lib/pricing'
 import { money } from '../lib/format'
-import type { BookPrice, Currency, MemberOverview } from '../lib/types'
+import type { BookPrice, Currency, MemberOverview, PaymentMethod } from '../lib/types'
 import { ScanInput } from '../components/Scanner'
 import { PageHeader, Segmented, Modal, useToast } from '../components/ui'
 import { MemberBar, MemberChooser, BookChooser } from '../components/MemberBar'
@@ -13,6 +13,11 @@ import { PaymentFields, emptyPayment, paymentError, receivedAmount, type Payment
 import { Icon } from '../components/Icon'
 
 interface CartLine { book: BookPrice; qty: number }
+
+/** 选了收款方式就自动切换结算币种：微信、支付宝收人民币；PayNow、银行转账收新币；现金和其他不变 */
+const METHOD_CURRENCY: Partial<Record<PaymentMethod, Currency>> = {
+  wechat: 'CNY', alipay: 'CNY', paynow: 'SGD', bank_transfer: 'SGD',
+}
 
 interface SaleResult {
   sale_no: string
@@ -41,16 +46,16 @@ export function CashierPage() {
 
   const isMember = member?.member_state === 'active'
 
-  const priceOf = (b: BookPrice) => unitPrice({
-    currency,
+  const priceIn = (b: BookPrice, cur: Currency) => unitPrice({
+    currency: cur,
     isMember,
     priceSgd: Number(b.price_sgd),
-    priceCnyOverride: b.price_cny_override === null ? null : Number(b.price_cny_override),
     noMemberDiscount: b.no_member_discount,
     rate: effectiveRate,
     discount: Number(store.member_discount_rate),
     sgdStep: Number(store.sgd_rounding_step),
   })
+  const priceOf = (b: BookPrice) => priceIn(b, currency)
   const listPriceOf = (b: BookPrice) => (currency === 'SGD' ? Number(b.price_sgd) : b.price_cny === null ? null : Number(b.price_cny))
 
   const lines = cart.map((l) => ({ ...l, unit: priceOf(l.book), list: listPriceOf(l.book) }))
@@ -59,6 +64,10 @@ export function CashierPage() {
   const listTotal = Number(lines.reduce((s, l) => s + (l.list ?? 0) * l.qty, 0).toFixed(2))
   const saving = Number((listTotal - total).toFixed(2))
   const count = cart.reduce((s, l) => s + l.qty, 0)
+  /** 新币应付（人民币按它和当日汇率逐本换算） */
+  const sgdTotal = Number(cart.reduce((s, l) => s + (priceIn(l.book, 'SGD') ?? 0) * l.qty, 0).toFixed(2))
+  const cnyTotal = effectiveRate === null ? null
+    : Number(cart.reduce((s, l) => s + (priceIn(l.book, 'CNY') ?? 0) * l.qty, 0).toFixed(2))
 
   const addBook = (book: BookPrice) => {
     if (book.status !== 'listed') {
@@ -149,6 +158,16 @@ export function CashierPage() {
     setPayment((p) => ({ ...p, received: '' }))
   }
 
+  const onPayment = (p: PaymentState) => {
+    const auto = p.method && p.method !== payment.method ? METHOD_CURRENCY[p.method] : undefined
+    if (auto && auto !== currency) {
+      setCurrency(auto)
+      setPayment({ ...p, received: '' })
+    } else {
+      setPayment(p)
+    }
+  }
+
   const rateText = useMemo(() => (effectiveRate === null ? '未录入汇率' : `汇率 1 : ${effectiveRate}`), [effectiveRate])
 
   return (
@@ -212,10 +231,18 @@ export function CashierPage() {
                 <span className="money-lg">{missingPrice ? '—' : money(total, currency)}</span>
               </div>
             </div>
+            {cart.length > 0 && currency === 'CNY' && effectiveRate !== null && (
+              <div className="banner ok">
+                <span>新币应付 <b className="money">{money(sgdTotal, 'SGD')}</b>，按今日汇率 <b>{effectiveRate}</b> 收人民币 <b className="money">{money(cnyTotal, 'CNY')}</b></span>
+              </div>
+            )}
+            {cart.length > 0 && currency === 'SGD' && cnyTotal !== null && (
+              <div className="xs muted">客人付人民币（微信 / 支付宝）需 {money(cnyTotal, 'CNY')}（今日汇率 {effectiveRate}）</div>
+            )}
             {currency === 'CNY' && effectiveRate === null && (
               <div className="banner error">今天还没有录入汇率，暂时不能用人民币结算</div>
             )}
-            <PaymentFields storeId={store.id} currency={currency} amountDue={total} value={payment} onChange={setPayment} />
+            <PaymentFields storeId={store.id} currency={currency} amountDue={total} value={payment} onChange={onPayment} />
             <button type="button" className="btn lg block hide-mobile" disabled={busy || cart.length === 0} onClick={submit}>
               <Icon name="check" />{busy ? '提交中…' : `确认收款 ${missingPrice ? '' : money(receivedAmount(payment, total), currency)}`}
             </button>

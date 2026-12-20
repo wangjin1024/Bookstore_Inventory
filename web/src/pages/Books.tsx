@@ -70,8 +70,8 @@ export function BooksPage() {
     const { data } = await query().limit(5000)
     const list = (data ?? []) as BookPrice[]
     downloadCsv(`书籍库存-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['ISBN', '书名', '作者', '出版社', '进货价', '进货币种', '新币售价', '人民币售价', '会员价(新币)', '会员价(人民币)', '不参与折扣', '押金', '库存', '在借', '可用', '状态'],
-      list.map((b) => [b.isbn13, b.title, b.author, b.publisher, b.cost_price, b.cost_currency, b.price_sgd, b.price_cny,
+      ['ISBN', '书名', '作者', '出版社', '进货价', '进货币种', '人民币标价', '新币售价', '今日人民币价', '会员价(新币)', '会员价(人民币)', '不参与折扣', '押金', '库存', '在借', '可用', '状态'],
+      list.map((b) => [b.isbn13, b.title, b.author, b.publisher, b.cost_price, b.cost_currency, b.list_price_cny, b.price_sgd, b.price_cny,
         b.member_price_sgd, b.member_price_cny, b.no_member_discount ? '是' : '', b.deposit_amount, b.stock_qty, b.on_loan_qty,
         b.available_qty, b.status === 'listed' ? '在售' : '下架']))
   }
@@ -104,7 +104,7 @@ export function BooksPage() {
         <div className="table-wrap">
           <table className="table responsive">
             <thead>
-              <tr><th>书名</th><th>ISBN</th><th className="right">新币</th><th className="right">人民币</th><th className="right">会员价</th><th className="right">库存</th><th className="right">在借</th><th className="right">可用</th></tr>
+              <tr><th>书名</th><th>ISBN</th><th className="right">人民币标价</th><th className="right">新币售价</th><th className="right">今日人民币</th><th className="right">会员价</th><th className="right">库存</th><th className="right">在借</th><th className="right">可用</th></tr>
             </thead>
             <tbody>
               {rows.map((b) => (
@@ -113,19 +113,20 @@ export function BooksPage() {
                     <Link to={`/books/${b.id}`} className="list-link bold" onClick={(e) => e.stopPropagation()}>{b.title}</Link>
                     <div className="xs muted">{b.author ?? '—'}{b.publisher ? ` · ${b.publisher}` : ''}</div>
                     <div className="xs mobile-only">
-                      {money(b.price_sgd, 'SGD')} · {money(b.price_cny, 'CNY')} · 可用 <b className={b.available_qty <= 1 ? 'danger-text' : ''}>{b.available_qty}</b> / 库存 {b.stock_qty}
+                      {b.list_price_cny !== null && <>标价 {money(b.list_price_cny, 'CNY')} · </>}{money(b.price_sgd, 'SGD')} · 可用 <b className={b.available_qty <= 1 ? 'danger-text' : ''}>{b.available_qty}</b> / 库存 {b.stock_qty}
                     </div>
                   </td>
                   <td className="hide-mobile small">{b.isbn13}</td>
-                  <td className="hide-mobile right">{money(b.price_sgd, 'SGD')}</td>
-                  <td className="hide-mobile right">{money(b.price_cny, 'CNY')}{b.price_cny_is_manual && <div className="xs muted">手动</div>}</td>
+                  <td className="hide-mobile right">{money(b.list_price_cny, 'CNY')}</td>
+                  <td className="hide-mobile right">{money(b.price_sgd, 'SGD')}{(b.price_sgd_manual || b.list_price_cny === null) && <div className="xs muted">手动</div>}</td>
+                  <td className="hide-mobile right muted">{money(b.price_cny, 'CNY')}</td>
                   <td className="hide-mobile right">{b.no_member_discount ? <span className="badge neutral">不打折</span> : money(b.member_price_sgd, 'SGD')}</td>
                   <td className="hide-mobile right">{b.stock_qty}</td>
                   <td className="hide-mobile right">{b.on_loan_qty || ''}</td>
                   <td className="hide-mobile right"><b className={b.available_qty <= 1 ? 'danger-text' : ''}>{b.available_qty}</b></td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={8} className="empty">没有符合条件的书 {q && <Link to={`/books/new${normalizeIsbn(q) ? `?isbn=${normalizeIsbn(q)}` : ''}`}>新增一本</Link>}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={9} className="empty">没有符合条件的书 {q && <Link to={`/books/new${normalizeIsbn(q) ? `?isbn=${normalizeIsbn(q)}` : ''}`}>新增一本</Link>}</td></tr>}
             </tbody>
           </table>
         </div>

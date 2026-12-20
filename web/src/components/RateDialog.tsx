@@ -3,7 +3,7 @@ import { Modal, useToast, parseAmount } from './ui'
 import { Icon } from './Icon'
 import { useSession, useStore } from '../lib/session'
 import { supabase } from '../lib/supabase'
-import { priceCny } from '../lib/pricing'
+import { sgdToCny } from '../lib/pricing'
 
 export const GOOGLE_RATE_URL = 'https://www.google.com/search?q=SGD+to+CNY'
 
@@ -49,7 +49,7 @@ export function RateDialog({ onClose }: { onClose: () => void }) {
         打开 Google 汇率查看 <Icon name="external" size={16} />
       </a>
       {rate ? (
-        <div className="small muted">换算预览（向下取整到 1 元）：<span className="money" style={{ color: 'var(--ink)' }}>S$25.00 → ¥{priceCny(25, null, rate)}</span></div>
+        <div className="small muted">换算预览（保留到分）：<span className="money" style={{ color: 'var(--ink)' }}>S$10.00 → ¥{sgdToCny(10, rate)?.toFixed(2)}</span></div>
       ) : null}
       <button type="button" className="btn lg block" disabled={saving} onClick={save}>
         {saving ? '保存中…' : '确认，今日生效'}

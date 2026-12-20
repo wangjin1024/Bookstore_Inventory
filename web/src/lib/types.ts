@@ -27,6 +27,8 @@ export interface Store {
   status: RecordStatus
   member_discount_rate: number
   sgd_rounding_step: number
+  /** 内部新币转化率：新币售价 = 人民币标价 × 此值 */
+  sgd_per_cny: number
   default_loan_days: number
   default_loan_limit: number
   default_deposit: number
@@ -110,7 +112,10 @@ export interface Book {
   cost_price: number | null
   cost_currency: Currency
   price_sgd: number
-  price_cny_override: number | null
+  /** 人民币标价（定价用） */
+  list_price_cny: number | null
+  /** 新币价手动设定，不跟随标价 */
+  price_sgd_manual: boolean
   no_member_discount: boolean
   deposit_override: number | null
   stock_qty: number
@@ -124,7 +129,7 @@ export interface Book {
 export interface BookPrice extends Book {
   available_qty: number
   fx_rate: number | null
-  price_cny_is_manual: boolean
+  sgd_per_cny: number
   price_cny: number | null
   member_price_sgd: number
   member_price_cny: number | null
