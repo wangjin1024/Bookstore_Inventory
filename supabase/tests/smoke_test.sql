@@ -90,6 +90,9 @@ insert into bookstore.books (id, store_id, isbn13, title, author, price_sgd) val
   ('b0000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', '978-7-5404-8764-5', '云边有个小卖部', '张嘉佳', 25.00),
   ('b0000000-0000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111', '9787208171305', '置身事内', '兰小欢', 32.00),
   ('b0000000-0000-0000-0000-000000000004', '11111111-1111-1111-1111-111111111111', '9787506365437', '活着', '余华', 20.00);
+update bookstore.books set list_price_cny = 40 where id = 'b0000000-0000-0000-0000-000000000004';
+insert into bookstore.books (id, store_id, isbn13, title, list_price_cny) values
+  ('b0000000-0000-0000-0000-000000000006', '11111111-1111-1111-1111-111111111111', '9787020002207', '红楼梦', 20);
 insert into bookstore.books (id, store_id, isbn13, title, price_sgd, no_member_discount) values
   ('b0000000-0000-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111', '9789814922012', '南洋旧影集', 18.00, true);
 insert into bookstore.books (id, store_id, isbn13, title, price_sgd) values
@@ -102,13 +105,24 @@ select bookstore.receive_stock('b0000000-0000-0000-0000-000000000001', 6, 14.00,
 select bookstore.receive_stock('b0000000-0000-0000-0000-000000000002', 3);
 select bookstore.receive_stock('b0000000-0000-0000-0000-000000000003', 2);
 select bookstore.receive_stock('b0000000-0000-0000-0000-000000000004', 2);
-update bookstore.books set price_cny_override = 160 where id = 'b0000000-0000-0000-0000-000000000002';
+select test.expect_error($$update bookstore.books set price_cny_override = 160 where id = 'b0000000-0000-0000-0000-000000000002'$$, '%books_no_cny_override%');
 
 \echo '== 计价'
-select test.eq((select price_cny from bookstore.book_prices where id = 'b0000000-0000-0000-0000-000000000001'), 132::numeric, '人民币价 25×5.30=132.5 向下取整为 132');
+select test.eq((select price_sgd from bookstore.books where id = 'b0000000-0000-0000-0000-000000000006'), 10.00::numeric, '人民币标价 ¥20 × 内部转化率 0.5 = S$10');
+select test.eq((select price_sgd from bookstore.books where id = 'b0000000-0000-0000-0000-000000000004'), 20.00::numeric, '已有书补填标价 ¥40 → S$20');
+select test.eq((select price_cny from bookstore.book_prices where id = 'b0000000-0000-0000-0000-000000000006'), 53.00::numeric, '收人民币 = S$10 × 当日汇率 5.30 = ¥53.00');
+select test.eq((select price_cny from bookstore.book_prices where id = 'b0000000-0000-0000-0000-000000000001'), 132.50::numeric, '人民币价 25×5.30=132.50 保留到分');
 select test.eq((select member_price_sgd from bookstore.book_prices where id = 'b0000000-0000-0000-0000-000000000001'), 22.50::numeric, '新币会员价 9 折');
-select test.eq((select member_price_cny from bookstore.book_prices where id = 'b0000000-0000-0000-0000-000000000001'), 118::numeric, '人民币会员价 132×0.9=118.8 向下取整');
-select test.eq((select price_cny from bookstore.book_prices where id = 'b0000000-0000-0000-0000-000000000002'), 160::numeric, '人民币手动定价优先');
+select test.eq((select member_price_cny from bookstore.book_prices where id = 'b0000000-0000-0000-0000-000000000001'), 119.25::numeric, '人民币会员价 = 新币会员价 22.50 × 5.30 = 119.25');
+update bookstore.stores set sgd_per_cny = 0.6 where id = '11111111-1111-1111-1111-111111111111';
+select test.eq((select price_sgd from bookstore.books where id = 'b0000000-0000-0000-0000-000000000006'), 12.00::numeric, '改转化率后跟随标价的书自动重算 ¥20×0.6');
+select test.eq((select price_sgd from bookstore.books where id = 'b0000000-0000-0000-0000-000000000001'), 25.00::numeric, '没有标价的书不受转化率影响');
+update bookstore.books set price_sgd_manual = true, price_sgd = 9.90 where id = 'b0000000-0000-0000-0000-000000000006';
+select test.eq((select price_sgd from bookstore.books where id = 'b0000000-0000-0000-0000-000000000006'), 9.90::numeric, '手动设定新币价');
+update bookstore.stores set sgd_per_cny = 0.5 where id = '11111111-1111-1111-1111-111111111111';
+select test.eq((select price_sgd from bookstore.books where id = 'b0000000-0000-0000-0000-000000000006'), 9.90::numeric, '手动新币价不跟随转化率');
+update bookstore.books set price_sgd_manual = false where id = 'b0000000-0000-0000-0000-000000000006';
+select test.eq((select price_sgd from bookstore.books where id = 'b0000000-0000-0000-0000-000000000006'), 10.00::numeric, '取消手动后恢复按标价计算');
 select test.eq((select member_price_sgd from bookstore.book_prices where id = 'b0000000-0000-0000-0000-000000000003'), 18.00::numeric, '不参与折扣的书会员价 = 原价');
 select test.eq((select available_qty from bookstore.book_prices where id = 'b0000000-0000-0000-0000-000000000001'), 6, '可用数');
 reset role;
@@ -117,6 +131,9 @@ reset role;
 select test.login('00000000-0000-0000-0000-0000000000a3');
 set role authenticated;
 select test.expect_error($$update bookstore.books set price_sgd = 1 where id = 'b0000000-0000-0000-0000-000000000001'$$, '%店员不能修改价格%');
+select test.expect_error($$update bookstore.books set list_price_cny = 1 where id = 'b0000000-0000-0000-0000-000000000004'$$, '%店员不能修改价格%');
+update bookstore.stores set sgd_per_cny = 1 where id = '11111111-1111-1111-1111-111111111111';
+select test.eq((select sgd_per_cny from bookstore.stores where id = '11111111-1111-1111-1111-111111111111'), 0.5::numeric, '店员不能修改内部转化率');
 select test.expect_error($$update bookstore.books set stock_qty = 99 where id = 'b0000000-0000-0000-0000-000000000001'$$, '%permission denied%');
 select test.expect_error($$select bookstore.set_today_rate('11111111-1111-1111-1111-111111111111', 9)$$, '%只有店长%');
 select test.expect_error($$insert into bookstore.staff (id, store_id, name, role) values ('00000000-0000-0000-0000-0000000000a5', '11111111-1111-1111-1111-111111111111', 'x', 'staff')$$, '%row-level security%');
@@ -161,7 +178,7 @@ select test.eq((select count(*) from bookstore.payment_proofs), 2::bigint, '凭�
 create temp table sale2 as
 select bookstore.create_sale('11111111-1111-1111-1111-111111111111', 'CNY',
   '[{"book_id":"b0000000-0000-0000-0000-000000000001","qty":2}]', 'cash') as r;
-select test.eq((select (r->>'total')::numeric from sale2), 264::numeric, '非会员人民币 132×2');
+select test.eq((select (r->>'total')::numeric from sale2), 265.00::numeric, '非会员人民币 132.50×2');
 select test.expect_error(format('select bookstore.void_sale(%L, %L)', (select (r->>'sale_id') from sale2), '客人退货'), '%只有店长%');
 reset role;
 

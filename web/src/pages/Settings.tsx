@@ -91,6 +91,10 @@ function StoreSection() {
     const days = Number(f.loanDays), limit = Number(f.loanLimit)
     if (!(days >= 1 && days <= 365)) { toast.info('借期需为 1–365 天'); return }
     if (!(limit >= 1 && limit <= 100)) { toast.info('借阅上限需为 1–100 本'); return }
+    const factor = parseAmount(f.factor)
+    if (factor === null || factor <= 0 || factor > 10) { toast.info('内部新币转化率请填大于 0 的数，如 0.5'); return }
+    const factorChanged = factor !== Number(store.sgd_per_cny) || Number(f.step) !== Number(store.sgd_rounding_step)
+    if (factorChanged && !confirm('修改转化率或取整方式后，所有按人民币标价定价的书会重新计算新币售价（手动设定新币价的书不变）。确定吗？')) return
     setBusy(true)
     const { error } = await supabase.from('stores').update({
       name: f.name.trim(),
@@ -100,6 +104,7 @@ function StoreSection() {
       payment_info: f.paymentInfo.trim() || null,
       member_discount_rate: Number((discountNum / 10).toFixed(3)),
       sgd_rounding_step: Number(f.step),
+      sgd_per_cny: factor,
       default_loan_days: days,
       default_loan_limit: limit,
       default_deposit: parseAmount(f.deposit) ?? 0,
@@ -134,18 +139,26 @@ function StoreSection() {
 
       <section className="card stack">
         <div className="card-title" style={{ margin: 0 }}>价格规则</div>
+        <label className="field">
+          <span>内部新币转化率 <span className="hint">新币售价 = 人民币标价 × 此值</span></span>
+          <input className="input strong" inputMode="decimal" value={f.factor} disabled={ro} onChange={(e) => set({ factor: e.target.value })} />
+        </label>
+        <div className="small muted">
+          例：标价 ¥20 的书，新币售价 {money(roundStep(20 * (parseAmount(f.factor) ?? 0), Number(f.step)), 'SGD')}。
+          客人付人民币时不按标价收，而是按<b>新币售价 × 当日汇率</b>收，保留到分（如 S$10.00 × 5.01 = ¥50.10）。
+        </div>
         <div className="grid2">
           <label className="field">
             <span>会员折扣（折）<span className="hint">9 = 9 折，8.5 = 85 折，10 = 不打折</span></span>
             <input className="input" inputMode="decimal" value={f.discount} disabled={ro} onChange={(e) => set({ discount: e.target.value })} />
           </label>
-          <div className="field">新币会员价取整到
+          <div className="field">新币售价、会员价取整到
             <Segmented value={f.step} full onChange={(v) => !ro && set({ step: v })}
               options={[{ value: '0.01', label: '1 分' }, { value: '0.05', label: '5 分' }, { value: '0.10', label: '1 角' }]} />
           </div>
         </div>
         <div className="small muted">
-          例：S$25.00 的书，会员价 {money(roundStep(25 * (discountNum ?? 10) / 10, Number(f.step)), 'SGD')}。人民币价一律按汇率换算后向下取整到 1 元，多收的记为小费。
+          例：S$25.00 的书，会员价 {money(roundStep(25 * (discountNum ?? 10) / 10, Number(f.step)), 'SGD')}，付人民币时按会员价 × 当日汇率收。多收的记为小费。
           可在单本书上设置“不参与会员折扣”。
         </div>
       </section>
@@ -177,6 +190,7 @@ function toForm(s: Store) {
     name: s.name, address: s.address ?? '', phone: s.phone ?? '', timezone: s.timezone, paymentInfo: s.payment_info ?? '',
     discount: String(Number((Number(s.member_discount_rate) * 10).toFixed(2))),
     step: Number(s.sgd_rounding_step).toFixed(2) as '0.01' | '0.05' | '0.10',
+    factor: String(Number(s.sgd_per_cny ?? 0.5)),
     loanDays: String(s.default_loan_days), loanLimit: String(s.default_loan_limit),
     deposit: String(s.default_deposit), depositCurrency: s.deposit_currency as Currency, blockOverdue: s.block_borrow_when_overdue,
   }

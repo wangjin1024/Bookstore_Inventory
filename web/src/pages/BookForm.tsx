@@ -5,7 +5,7 @@ import { useSession, useStore } from '../lib/session'
 import { normalizeIsbn } from '../lib/isbn'
 import { fetchBookInfo } from '../lib/bookinfo'
 import { findBookByIsbn } from '../lib/lookup'
-import { priceCny, roundToStep } from '../lib/pricing'
+import { roundToStep, sgdFromList, sgdToCny } from '../lib/pricing'
 import { formatDateTime, money } from '../lib/format'
 import type { BookPrice, Currency, StockMovement } from '../lib/types'
 import { PageHeader, Loading, Modal, Segmented, parseAmount, useToast } from '../components/ui'
@@ -19,9 +19,11 @@ interface FormState {
   publisher: string
   costPrice: string
   costCurrency: Currency
+  /** 人民币标价 */
+  listCny: string
+  /** 手动设定新币价（不跟随标价 × 转化率） */
+  sgdManual: boolean
   priceSgd: string
-  cnyManual: boolean
-  priceCny: string
   noMemberDiscount: boolean
   depositCustom: boolean
   deposit: string
@@ -31,16 +33,18 @@ interface FormState {
 }
 
 const blank = (isbn = ''): FormState => ({
-  isbn, title: '', author: '', publisher: '', costPrice: '', costCurrency: 'SGD', priceSgd: '',
-  cnyManual: false, priceCny: '', noMemberDiscount: false, depositCustom: false, deposit: '',
+  isbn, title: '', author: '', publisher: '', costPrice: '', costCurrency: 'SGD', listCny: '',
+  sgdManual: false, priceSgd: '', noMemberDiscount: false, depositCustom: false, deposit: '',
   note: '', listed: true, initialQty: '1',
 })
 
 const fromBook = (b: BookPrice): FormState => ({
   isbn: b.isbn13, title: b.title, author: b.author ?? '', publisher: b.publisher ?? '',
   costPrice: b.cost_price === null ? '' : String(b.cost_price), costCurrency: b.cost_currency,
-  priceSgd: String(b.price_sgd), cnyManual: b.price_cny_override !== null,
-  priceCny: b.price_cny_override === null ? '' : String(b.price_cny_override),
+  listCny: b.list_price_cny === null ? '' : String(b.list_price_cny),
+  // 以前录入、没有人民币标价的书，保留原来的新币价
+  sgdManual: b.price_sgd_manual || b.list_price_cny === null,
+  priceSgd: String(b.price_sgd),
   noMemberDiscount: b.no_member_discount, depositCustom: b.deposit_override !== null,
   deposit: b.deposit_override === null ? '' : String(b.deposit_override),
   note: b.note ?? '', listed: b.status === 'listed', initialQty: '0',
@@ -125,19 +129,21 @@ function BookForm({ id }: { id?: string }) {
   }, [isbn13])
 
   // 价格预览
-  const sgd = parseAmount(form.priceSgd)
-  const manualCny = form.cnyManual ? parseAmount(form.priceCny) : null
-  const cny = sgd === null ? null : priceCny(sgd, manualCny, effectiveRate)
+  const factor = Number(store.sgd_per_cny)
+  const step = Number(store.sgd_rounding_step)
+  const listCny = parseAmount(form.listCny)
+  const autoSgd = listCny === null ? null : sgdFromList(listCny, factor, step)
+  const sgd = form.sgdManual ? parseAmount(form.priceSgd) : autoSgd
+  const cny = sgd === null ? null : sgdToCny(sgd, effectiveRate)
   const discount = Number(store.member_discount_rate)
-  const memberSgd = sgd === null ? null : form.noMemberDiscount ? sgd : roundToStep(sgd * discount, Number(store.sgd_rounding_step))
-  const memberCny = cny === null ? null : form.noMemberDiscount ? cny : Math.floor(Math.round(cny * discount * 10000) / 10000)
+  const memberSgd = sgd === null ? null : form.noMemberDiscount ? sgd : roundToStep(sgd * discount, step)
+  const memberCny = memberSgd === null ? null : sgdToCny(memberSgd, effectiveRate)
   const deposit = form.depositCustom ? parseAmount(form.deposit) ?? 0 : Number(store.default_deposit)
 
   const save = async () => {
     if (!isbn13) { toast.info('ISBN 不正确，请检查'); return }
     if (!form.title.trim()) { toast.info('请填写书名'); return }
-    if (sgd === null) { toast.info('请填写新币售价'); return }
-    if (form.cnyManual && manualCny === null) { toast.info('请填写人民币售价，或改回自动换算'); return }
+    if (sgd === null) { toast.info(form.sgdManual ? '请填写新币售价' : '请填写人民币标价'); return }
     const row = {
       isbn13,
       title: form.title.trim(),
@@ -148,8 +154,9 @@ function BookForm({ id }: { id?: string }) {
       ...(canEditPrice ? {
         cost_price: parseAmount(form.costPrice),
         cost_currency: form.costCurrency,
+        list_price_cny: listCny,
         price_sgd: sgd,
-        price_cny_override: manualCny,
+        price_sgd_manual: form.sgdManual,
         no_member_discount: form.noMemberDiscount,
         deposit_override: form.depositCustom ? (parseAmount(form.deposit) ?? 0) : null,
       } : {}),
@@ -227,22 +234,27 @@ function BookForm({ id }: { id?: string }) {
               </div>
             </div>
             <div className="grid2">
-              <label className="field">新币售价 S$ *
-                <input className="input strong" inputMode="decimal" value={form.priceSgd} disabled={!canEditPrice} onChange={(e) => set({ priceSgd: e.target.value })} />
+              <label className="field">人民币标价 ¥{form.sgdManual ? '' : ' *'}
+                <input className="input strong" inputMode="decimal" value={form.listCny} disabled={!canEditPrice} placeholder="如 20" onChange={(e) => set({ listCny: e.target.value })} />
               </label>
               <label className="field">
-                <span>人民币售价 ¥ <span className="hint">{form.cnyManual ? '手动定价' : effectiveRate ? `按汇率 ${effectiveRate} 自动换算，向下取整` : '尚未录入汇率'}</span></span>
-                {form.cnyManual
-                  ? <input className="input strong" inputMode="decimal" value={form.priceCny} disabled={!canEditPrice} onChange={(e) => set({ priceCny: e.target.value })} />
-                  : <input className="input strong" readOnly value={cny === null ? '—' : String(cny)} />}
+                <span>新币售价 S$ <span className="hint">{form.sgdManual ? '手动设定' : `= 标价 × 内部转化率 ${factor}`}</span></span>
+                {form.sgdManual
+                  ? <input className="input strong" inputMode="decimal" value={form.priceSgd} disabled={!canEditPrice} onChange={(e) => set({ priceSgd: e.target.value })} />
+                  : <input className="input strong" readOnly value={autoSgd === null ? '—' : autoSgd.toFixed(2)} />}
               </label>
             </div>
-            <label className="check"><input type="checkbox" checked={form.cnyManual} disabled={!canEditPrice}
-              onChange={(e) => set({ cnyManual: e.target.checked, priceCny: e.target.checked && cny !== null ? String(cny) : '' })} />单独设定人民币价（不随汇率变化）</label>
+            <label className="check"><input type="checkbox" checked={form.sgdManual} disabled={!canEditPrice}
+              onChange={(e) => set({ sgdManual: e.target.checked, priceSgd: e.target.checked && sgd !== null ? sgd.toFixed(2) : form.priceSgd })} />手动设定新币价（不跟随人民币标价和转化率）</label>
+            <div className="small muted">
+              客人付人民币时按当日汇率收：{sgd === null ? '—' : effectiveRate
+                ? <b className="money" style={{ color: 'var(--ink)' }}>{money(sgd, 'SGD')} × {effectiveRate} = {money(cny, 'CNY')}</b>
+                : '尚未录入今日汇率'}
+            </div>
             <label className="check"><input type="checkbox" checked={form.noMemberDiscount} disabled={!canEditPrice}
               onChange={(e) => set({ noMemberDiscount: e.target.checked })} />不参与会员折扣（特价书、寄售书等）</label>
             <div className="banner ok">
-              <span>会员价（{Math.round(discount * 100) / 10} 折）：<b>{money(memberSgd, 'SGD')}</b> · <b>{money(memberCny, 'CNY')}</b></span>
+              <span>会员价（{Math.round(discount * 100) / 10} 折）：<b>{money(memberSgd, 'SGD')}</b> · 今日人民币 <b>{money(memberCny, 'CNY')}</b></span>
             </div>
           </section>
 
