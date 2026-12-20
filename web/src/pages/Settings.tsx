@@ -16,7 +16,7 @@ export function SettingsPage() {
   const { isOwner } = useSession()
   return (
     <div className="page" style={{ maxWidth: 960 }}>
-      <PageHeader title="书店设置" sub={isOwner ? undefined : '只有店长可以修改设置'} />
+      <PageHeader title="书店设置" sub={isOwner ? undefined : '只有店长可以修改设置（今日汇率除外）'} />
       <RateSection />
       <StoreSection />
       <PlansSection />
@@ -29,7 +29,7 @@ export function SettingsPage() {
 // ---------------- 汇率 ----------------
 function RateSection() {
   const store = useStore()
-  const { isOwner, todayRate, effectiveRate, effectiveRateDate } = useSession()
+  const { todayRate, effectiveRate, effectiveRateDate } = useSession()
   const [open, setOpen] = useState(false)
   const [history, setHistory] = useState<(ExchangeRate & { staff: { name: string } | null })[]>([])
 
@@ -48,7 +48,7 @@ function RateSection() {
         </div>
         <div className="row">
           <a className="btn ghost" href={GOOGLE_RATE_URL} target="_blank" rel="noreferrer"><Icon name="external" />查 Google</a>
-          {isOwner && <button type="button" className="btn" onClick={() => setOpen(true)}>{todayRate ? '修改' : '录入'}</button>}
+          <button type="button" className="btn" onClick={() => setOpen(true)}>{todayRate ? '修改' : '录入'}</button>
         </div>
       </div>
       <div className="row" style={{ alignItems: 'baseline' }}>

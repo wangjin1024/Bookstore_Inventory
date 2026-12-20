@@ -7,7 +7,7 @@ import { sgdToCny } from '../lib/pricing'
 
 export const GOOGLE_RATE_URL = 'https://www.google.com/search?q=SGD+to+CNY'
 
-/** 每日开店录入今日汇率（店长） */
+/** 每日开店录入今日汇率（店长、店员都可以） */
 export function RateDialog({ onClose }: { onClose: () => void }) {
   const store = useStore()
   const { effectiveRate, effectiveRateDate, todayRate, refreshRate, today } = useSession()
@@ -54,7 +54,7 @@ export function RateDialog({ onClose }: { onClose: () => void }) {
       <button type="button" className="btn lg block" disabled={saving} onClick={save}>
         {saving ? '保存中…' : '确认，今日生效'}
       </button>
-      <div className="xs muted center">店员无权修改；未录入时沿用最近一天的汇率。当前书店：{store.name}</div>
+      <div className="xs muted center">未录入时沿用最近一天的汇率。当前书店：{store.name}</div>
     </Modal>
   )
 }
