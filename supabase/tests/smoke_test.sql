@@ -135,7 +135,7 @@ select test.expect_error($$update bookstore.books set list_price_cny = 1 where i
 update bookstore.stores set sgd_per_cny = 1 where id = '11111111-1111-1111-1111-111111111111';
 select test.eq((select sgd_per_cny from bookstore.stores where id = '11111111-1111-1111-1111-111111111111'), 0.5::numeric, '店员不能修改内部转化率');
 select test.expect_error($$update bookstore.books set stock_qty = 99 where id = 'b0000000-0000-0000-0000-000000000001'$$, '%permission denied%');
-select test.expect_error($$select bookstore.set_today_rate('11111111-1111-1111-1111-111111111111', 9)$$, '%只有店长%');
+select test.eq((select sgd_to_cny from bookstore.set_today_rate('11111111-1111-1111-1111-111111111111', 5.30)), 5.30::numeric, '店员可以录入今日汇率');
 select test.expect_error($$insert into bookstore.staff (id, store_id, name, role) values ('00000000-0000-0000-0000-0000000000a5', '11111111-1111-1111-1111-111111111111', 'x', 'staff')$$, '%row-level security%');
 update bookstore.books set title = '云边有个小卖部（典藏版）' where id = 'b0000000-0000-0000-0000-000000000001';
 select test.eq((select title from bookstore.books where id = 'b0000000-0000-0000-0000-000000000001'), '云边有个小卖部（典藏版）', '店员可以修改非价格字段');

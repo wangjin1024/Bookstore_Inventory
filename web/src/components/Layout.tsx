@@ -17,17 +17,17 @@ const STORE_NAV: NavItem[] = [
 ]
 
 export function Layout() {
-  const { staff, store, isSuperAdmin, isOwner, rateReady, todayRate, effectiveRate, effectiveRateDate, today, signOut } = useSession()
+  const { staff, store, isSuperAdmin, rateReady, todayRate, effectiveRate, effectiveRateDate, today, signOut } = useSession()
   const [rateOpen, setRateOpen] = useState(false)
 
-  // 店长每天第一次打开时，若今日未录入汇率，弹出录入窗口（当天关掉后不再自动弹出）
+  // 店长或店员每天第一次打开时，若今日未录入汇率，弹出录入窗口（当天关掉后不再自动弹出）
   useEffect(() => {
-    if (!store || !isOwner || !rateReady || todayRate) return
+    if (!store || !rateReady || todayRate) return
     const key = `bookstore.rateAsked.${store.id}.${today}`
     if (sessionStorage.getItem(key)) return
     sessionStorage.setItem(key, '1')
     setRateOpen(true)
-  }, [store, isOwner, rateReady, todayRate, today])
+  }, [store, rateReady, todayRate, today])
 
   const nav = store ? STORE_NAV : []
 
@@ -61,7 +61,7 @@ export function Layout() {
                 今日汇率未录入
                 {effectiveRate !== null ? `，暂用 ${effectiveRateDate} 的 ${effectiveRate}` : '，人民币价格暂时无法计算'}
               </span>
-              {isOwner && <a href="#rate" onClick={(e) => { e.preventDefault(); setRateOpen(true) }}>立即录入</a>}
+              <a href="#rate" onClick={(e) => { e.preventDefault(); setRateOpen(true) }}>立即录入</a>
             </div>
           </div>
         )}
