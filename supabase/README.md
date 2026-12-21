@@ -14,6 +14,7 @@
 | `migrations/20261213000600_bookstore_platform_disable.sql` | 平台管理员停用 / 启用书店（须填原因） |
 | `migrations/20261214000100_bookstore_loan_due_cap.sql` | 需求变更：应还日期不晚于会员到期日（替换 `lend_books`） |
 | `migrations/20261220000100_bookstore_cny_list_price.sql` | 需求变更：人民币标价 × 内部新币转化率定价；人民币收款按当日汇率到分（D21） |
+| `migrations/20261221000100_bookstore_last_active.sql` | 平台管理员看到每家书店最近一次使用时间（登录或打开系统） |
 | `functions/bookstore-admin/` | Edge Function：店长为本店创建店员账号、重置店员密码 |
 | `functions/bookstore-isbn/` | Edge Function：按 ISBN 从国家图书馆查书名、作者、出版社（免费，可选） |
 | `tests/` | 本地测试：模拟 Supabase 环境 + 冒烟测试 |
@@ -97,7 +98,7 @@ from auth.users where email = '你的邮箱';
 - 任何已登录用户都可以调用 `apply_for_store` 申请开店（每个账号只能有一家书店），申请人成为该店店长；书店为“待审核”状态，审核通过前不能访问任何数据。
 - 已登录用户只有在 `bookstore.staff` 中、状态为 `active`、且所属书店**已审核通过**、未停用时才能访问数据。同项目其他应用的用户虽然在同一个 `auth.users` 里，也看不到任何书店数据。
 - 店长、店员只能访问本店数据。
-- 平台管理员只能通过 `list_store_applications` 查看开店申请资料（书店名、地址、电话、申请说明、申请人姓名和邮箱、启用状态），通过 `review_store_application` 审核，通过 `set_store_status` 停用 / 启用；对所有书店的表、视图、其他 RPC、存储文件都没有权限。
+- 平台管理员只能通过 `list_store_applications` 查看开店申请资料（书店名、地址、电话、申请说明、申请人姓名和邮箱、启用状态、最近使用时间），通过 `review_store_application` 审核，通过 `set_store_status` 停用 / 启用；对所有书店的表、视图、其他 RPC、存储文件都没有权限。
 - 书店的启用状态、审核状态、人员的角色和所属书店，客户端都不能直接修改。
 - 只有店长可以：改书店设置、维护会费方案、手动调整会员有效期、作废销售单、添加店员。
 - 店员不能修改已有书籍的价格。
@@ -151,7 +152,8 @@ const { data } = await supabase.storage.from('bookstore-receipts').createSignedU
 | `return_loan(p_loan, p_refund_method?, p_deduct?, p_deduct_reason?, p_lost?, ...)` | 还书：退还、扣除押金或标记丢失 | 本店管理员 |
 | `apply_for_store(p_store_name, p_owner_name, p_address?, p_phone?, p_note?)` | 申请开店；被驳回后用它修改并重新提交 | 任何已登录用户 |
 | `my_store_application()` | 自己所属书店的审核状态、驳回原因 | 已登录用户 |
-| `list_store_applications(p_status?)` | 开店申请列表（只有申请资料） | 平台管理员 |
+| `list_store_applications(p_status?)` | 开店申请列表（只有申请资料、启用状态和该店任意人员最近一次登录 / 打开系统的时间） | 平台管理员 |
+| `touch_last_active()` | 记录当前人员正在使用系统（前端打开、切回页面时自动调用，5 分钟内重复调用不写入） | 店长、店员 |
 | `review_store_application(p_store, p_approve, p_note?)` | 通过 / 驳回（驳回须填原因） | 平台管理员 |
 | `set_store_status(p_store, p_active, p_reason?)` | 停用（须填原因）/ 重新启用已通过的书店 | 平台管理员 |
 

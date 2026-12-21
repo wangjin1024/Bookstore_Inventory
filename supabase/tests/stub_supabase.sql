@@ -10,8 +10,9 @@ end $$;
 
 create schema if not exists auth;
 create table if not exists auth.users (
-  id    uuid primary key,
-  email text unique
+  id              uuid primary key,
+  email           text unique,
+  last_sign_in_at timestamptz
 );
 
 -- 与 Supabase 的 auth.uid() 行为一致：从请求的 JWT claims 中读取 sub

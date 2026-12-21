@@ -387,4 +387,48 @@ select test.eq((select count(*) from bookstore.stores), 1::bigint, '重新启用
 select test.eq((select disabled_reason from bookstore.stores), null::text, '启用后清空停用原因');
 reset role;
 
+\echo '== 平台管理员看到书店最近使用时间（登录或打开系统，取该店所有人员中最晚的）'
+update auth.users set last_sign_in_at = '2026-01-05 10:00+08' where id = '00000000-0000-0000-0000-0000000000a2';
+update auth.users set last_sign_in_at = '2026-03-01 09:00+08' where id = '00000000-0000-0000-0000-0000000000a3';
+select test.login('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select test.eq((select last_active_at from bookstore.list_store_applications() where store_id = '11111111-1111-1111-1111-111111111111'),
+               '2026-03-01 09:00+08'::timestamptz, '取店长、店员中最晚的登录时间');
+select test.eq((select last_active_at from bookstore.list_store_applications() where store_id = (select id from app7)),
+               null::timestamptz, '从没登录过的书店没有使用时间');
+select bookstore.touch_last_active();
+select test.eq((select last_active_at from bookstore.list_store_applications() where store_id = '11111111-1111-1111-1111-111111111111'),
+               '2026-03-01 09:00+08'::timestamptz, '平台管理员自己打开系统不算书店使用');
+select test.expect_error($$select * from bookstore.staff_activity$$, '%permission denied%');
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000a3');
+set role authenticated;
+select bookstore.touch_last_active();
+select test.expect_error($$select * from bookstore.staff_activity$$, '%permission denied%');
+select test.expect_error($$insert into bookstore.staff_activity values ('00000000-0000-0000-0000-0000000000a3', now() + interval '1 year')$$, '%permission denied%');
+select test.expect_error($$select bookstore.list_store_applications()$$, '%只有平台管理员%');
+reset role;
+select test.eq((select last_active_at from bookstore.staff_activity where staff_id = '00000000-0000-0000-0000-0000000000a3') > now() - interval '1 minute',
+               true, '店员打开系统时记录使用时间');
+update bookstore.staff_activity set last_active_at = now() - interval '2 minutes' where staff_id = '00000000-0000-0000-0000-0000000000a3';
+select test.login('00000000-0000-0000-0000-0000000000a3');
+set role authenticated;
+select bookstore.touch_last_active();
+reset role;
+select test.eq((select last_active_at from bookstore.staff_activity where staff_id = '00000000-0000-0000-0000-0000000000a3') < now() - interval '90 seconds',
+               true, '5 分钟内重复打开不再写入');
+update bookstore.staff_activity set last_active_at = now() - interval '10 minutes' where staff_id = '00000000-0000-0000-0000-0000000000a3';
+select test.login('00000000-0000-0000-0000-0000000000a3');
+set role authenticated;
+select bookstore.touch_last_active();
+reset role;
+select test.eq((select last_active_at from bookstore.staff_activity where staff_id = '00000000-0000-0000-0000-0000000000a3') > now() - interval '1 minute',
+               true, '超过 5 分钟后再次打开会更新');
+select test.login('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select test.eq((select last_active_at from bookstore.list_store_applications() where store_id = '11111111-1111-1111-1111-111111111111') > now() - interval '1 minute',
+               true, '列表显示店员最近一次打开系统的时间');
+select test.eq((select count(*) from bookstore.stores), 0::bigint, '使用时间不带来任何书店数据访问');
+reset role;
+
 \echo 'ALL TESTS PASSED'
