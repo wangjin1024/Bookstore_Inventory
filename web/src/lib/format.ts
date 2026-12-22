@@ -55,6 +55,33 @@ export function formatDateTime(ts: string | null | undefined, timezone = 'Asia/S
   }).format(new Date(ts))
 }
 
+/** 带年份的日期时间，如 2026/12/18 14:20 */
+export function formatDateTimeFull(ts: string | null | undefined, timezone = 'Asia/Singapore'): string {
+  if (!ts) return '—'
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(ts))
+}
+
+/** 距今多久：刚刚 / 5 分钟前 / 3 小时前 / 2 天前 / 4 个月前 / 1 年前 */
+export function formatAgo(ts: string, now = Date.now()): string {
+  const min = Math.max(0, Math.floor((now - Date.parse(ts)) / 60000))
+  if (min < 1) return '刚刚'
+  if (min < 60) return `${min} 分钟前`
+  const hours = Math.floor(min / 60)
+  if (hours < 24) return `${hours} 小时前`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `${days} 天前`
+  if (days < 365) return `${Math.floor(days / 30)} 个月前`
+  return `${Math.floor(days / 365)} 年前`
+}
+
 export function formatTime(ts: string, timezone = 'Asia/Singapore'): string {
   return new Intl.DateTimeFormat('zh-CN', {
     timeZone: timezone,

@@ -86,6 +86,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const isSuperAdmin = staff?.role === 'super_admin'
   const storeId = isSuperAdmin ? null : (staff?.store_id ?? null)
 
+  // 记录本店人员正在使用系统（平台管理员在开店审核页看到书店最近使用时间）。
+  // 打开、切回页面时上报；前端 5 分钟内只报一次，服务端也会忽略 5 分钟内的重复记录。失败不影响使用。
+  const touchedAt = useRef(0)
+  useEffect(() => {
+    if (!storeId || !userId) return
+    const touch = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - touchedAt.current < 5 * 60 * 1000) return
+      touchedAt.current = Date.now()
+      supabase.rpc('touch_last_active').then(() => undefined, () => undefined)
+    }
+    touchedAt.current = 0
+    touch()
+    document.addEventListener('visibilitychange', touch)
+    return () => document.removeEventListener('visibilitychange', touch)
+  }, [storeId, userId])
+
   const refreshStore = useCallback(async () => {
     if (!storeId) {
       setStore(null)

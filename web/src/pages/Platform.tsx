@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useSession } from '../lib/session'
 import { errorMessage } from '../lib/errors'
-import { formatDateTime } from '../lib/format'
+import { formatAgo, formatDateTime, formatDateTimeFull } from '../lib/format'
 import type { StoreApplication, StoreApproval } from '../lib/types'
 import { PageHeader, Loading, Modal, Segmented, useToast } from '../components/ui'
 import { Icon } from '../components/Icon'
@@ -12,7 +12,7 @@ const STATUS_BADGE: Record<StoreApproval, string> = { pending: 'warn', approved:
 
 /**
  * 平台管理员：审核开店申请，停用 / 启用已通过的书店。
- * 数据来自 bookstore.list_store_applications()，只有申请资料和启用状态，没有任何书店经营数据；
+ * 数据来自 bookstore.list_store_applications()，只有申请资料、启用状态和最近使用时间，没有任何书店经营数据；
  * 平台管理员不能进入书店、不能为书店建账号或重置密码。
  */
 export function PlatformPage() {
@@ -86,6 +86,7 @@ export function PlatformPage() {
                 <dt>邮箱</dt><dd>{a.applicant_email ?? '—'}</dd>
                 <dt>地址</dt><dd>{a.address ?? '—'}</dd>
                 <dt>电话</dt><dd>{a.phone ?? '—'}</dd>
+                <dt>最近使用</dt><dd><LastActive ts={a.last_active_at} /></dd>
               </dl>
               {a.application_note && <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{a.application_note}</div>}
               {a.approval_status !== 'pending' && (
@@ -119,6 +120,20 @@ export function PlatformPage() {
       {rejecting && <RejectDialog app={rejecting} onClose={() => setRejecting(null)} onDone={load} />}
       {disabling && <DisableDialog app={disabling} onClose={() => setDisabling(null)} onDone={load} />}
     </div>
+  )
+}
+
+const IDLE_DAYS = 30
+
+/** 该店任意人员最近一次登录或打开系统的时间；超过 30 天未使用时标红提醒 */
+function LastActive({ ts }: { ts: string | null | undefined }) {
+  if (!ts) return <span className="muted">从未使用</span>
+  const idle = Date.now() - Date.parse(ts) > IDLE_DAYS * 86400000
+  return (
+    <span title={formatDateTimeFull(ts)}>
+      <span style={idle ? { color: 'var(--brick)', fontWeight: 600 } : undefined}>{formatAgo(ts)}</span>
+      <span className="xs muted"> · {formatDateTimeFull(ts)}</span>
+    </span>
   )
 }
 

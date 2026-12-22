@@ -71,6 +71,8 @@ export interface StoreApplication {
   store_status: RecordStatus
   disabled_at: string | null
   disabled_reason: string | null
+  /** 该店任意人员最近一次登录或打开系统的时间；从未使用过为 null */
+  last_active_at: string | null
 }
 
 export interface Staff {
